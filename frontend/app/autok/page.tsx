@@ -20,8 +20,12 @@ interface Vehicle {
   employee_id: string | null; employee_name: string | null; active: boolean; note: string | null;
   status: Status; last_time: string | null; last_lat: number | null; last_lng: number | null;
   last_speed: number | null; last_engine_on: boolean | null; last_valid: boolean | null; last_moved_at: string | null;
-  today_km: number | null; today_trips: number;
+  today_km: number | null; today_trips: number; today_max_speed?: number | null; channels?: { channel: number; name: string; type: string }[];
 }
+interface SpeedResp { limit: number | null; samples: { at: string; speed: number; lat: number | null; lng: number | null; engine_on: boolean | null }[]; stats: { count: number; max: number | null; avg_moving: number | null; moving_samples: number; over_count: number; over_minutes: number | null; interval_min: number | null } }
+interface ChannelsResp { channels: { channel: number; name: string; type: string }[]; source: string }
+interface ChannelValues { name: string; type: string | null; values: { at: string; value: number }[]; stats: { count: number; min: number | null; max: number | null; last: number | null; first: number | null } }
+interface ExtrasResp { borders: { at: string | null; from: string | null; to: string | null }[]; doors: { at: string | null; type: string | null; value: unknown }[]; errors: string[] }
 interface RouteOut {
   id: string; day: string; start_at: string; end_at: string | null; start_place: string | null; stop_place: string | null;
   start_lat: number | null; start_lng: number | null; stop_lat: number | null; stop_lng: number | null;
@@ -36,7 +40,7 @@ interface TrackResp { source: "live" | "cache"; points: [number, number, string]
 interface AttendanceResp { employee: { id: string; name: string } | null; events: { kind: "in" | "out"; at: string; clock_geo: { lat: number; lng: number; site?: string | null } | null; vehicle: { lat: number; lng: number; time: string } | null; distance_m: number | null }[] }
 interface SummaryRow { id: string; name: string; plate: string | null; employee_name: string | null; active: boolean; km: number; route_km: number; private_km: number; corporate_km: number; private_pct: number | null; toll_gross: number; toll_net: number; trips: number; days: number; first_km: number | null; last_km: number | null }
 interface SummaryResp { month: string; vehicles: SummaryRow[]; total: { km: number; private_km: number; corporate_km: number; toll_gross: number; trips: number } }
-interface FleetSettings { enabled: boolean; username: string | null; has_password: boolean; poll_minutes: number; offhours_alert: boolean; work_start: string | null; work_end: string | null; last_sync_at: string | null; last_daily_sync: string | null; last_error: string | null }
+interface FleetSettings { enabled: boolean; username: string | null; has_password: boolean; poll_minutes: number; offhours_alert: boolean; work_start: string | null; work_end: string | null; last_sync_at: string | null; last_daily_sync: string | null; last_error: string | null; speed_alert?: boolean; speed_limit?: number | null }
 
 const STATUS_COLOR: Record<Status, string> = { moving: "#16a34a", stopped: "#2563eb", stale: "#d97706", offline: "#dc2626", unknown: "#94a3b8" };
 const STATUS_BADGE: Record<Status, string> = {
@@ -63,6 +67,29 @@ function fmtDur(s: number): string {
   return m >= 60 ? `${Math.floor(m / 60)} ó ${m % 60} p` : `${m} p`;
 }
 
+/** 198. kör: egyszerű vonaldiagram (SVG) idő–érték pontokra, opcionális küszöb-vonallal. */
+function LineChart({ points, limit, unit, color = "#4f46e5", fmtX }: { points: { x: number; y: number }[]; limit?: number | null; unit?: string; color?: string; fmtX: (ms: number) => string }) {
+  const W = 720, H = 160, L = 36, R = 8, T = 8, B = 22;
+  if (points.length === 0) return <p className="py-6 text-center text-sm text-slate-400">—</p>;
+  const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs) || x0 + 1;
+  const yMax = Math.max(...ys, limit ?? 0, 1), yMin = Math.min(...ys, 0);
+  const sx = (x: number) => L + ((x - x0) / Math.max(x1 - x0, 1)) * (W - L - R);
+  const sy = (y: number) => T + (1 - (y - yMin) / Math.max(yMax - yMin, 1)) * (H - T - B);
+  const d = points.map((p, i) => `${i ? "L" : "M"}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ");
+  const ticks = [yMin, (yMin + yMax) / 2, yMax];
+  const xt = [x0, (x0 + x1) / 2, x1];
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-40 w-full" role="img">
+      {ticks.map((v) => (<g key={v}><line x1={L} x2={W - R} y1={sy(v)} y2={sy(v)} stroke="#e2e8f0" strokeWidth={1} /><text x={L - 4} y={sy(v) + 3} fontSize={10} textAnchor="end" fill="#94a3b8">{Math.round(v)}{unit ?? ""}</text></g>))}
+      {limit != null && <line x1={L} x2={W - R} y1={sy(limit)} y2={sy(limit)} stroke="#dc2626" strokeDasharray="4 3" strokeWidth={1.5} />}
+      <path d={d} fill="none" stroke={color} strokeWidth={2} />
+      {points.length <= 120 && points.map((p, i) => <circle key={i} cx={sx(p.x)} cy={sy(p.y)} r={2} fill={limit != null && p.y > limit ? "#dc2626" : color} />)}
+      {xt.map((v) => <text key={v} x={sx(v)} y={H - 6} fontSize={10} textAnchor="middle" fill="#94a3b8">{fmtX(v)}</text>)}
+    </svg>
+  );
+}
+
 export default function AutokPage() {
   const { t, lang } = useT();
   const { toast } = useUI();
@@ -81,13 +108,19 @@ export default function AutokPage() {
   const [track, setTrack] = useState<TrackResp | null>(null);
   const [attendance, setAttendance] = useState<AttendanceResp | null>(null);
   const [dayBusy, setDayBusy] = useState(false);
+  // 198. kör: sebesség-napló, mérőcsatornák, extrák
+  const [speed, setSpeed] = useState<SpeedResp | null>(null);
+  const [channels, setChannels] = useState<ChannelsResp | null>(null);
+  const [chanSel, setChanSel] = useState<string>("");
+  const [chanVals, setChanVals] = useState<ChannelValues | null>(null);
+  const [extras, setExtras] = useState<ExtrasResp | null>(null);
   // havi
   const [month, setMonth] = useState<string>(() => isoDate(new Date()).slice(0, 7));
   const [summary, setSummary] = useState<SummaryResp | null>(null);
   // beállítások
   const [settings, setSettings] = useState<FleetSettings | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [sForm, setSForm] = useState({ enabled: false, username: "", password: "", poll_minutes: "5", offhours_alert: false, work_start: "06:00", work_end: "20:00" });
+  const [sForm, setSForm] = useState({ enabled: false, username: "", password: "", poll_minutes: "5", offhours_alert: false, work_start: "06:00", work_end: "20:00", speed_alert: false, speed_limit: "" });
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const fmtDt = (iso: string | null) => (iso ? new Date(iso).toLocaleString(loc, { dateStyle: "short", timeStyle: "short" }) : "—");
@@ -113,7 +146,7 @@ export default function AutokPage() {
     api.get<FleetSettings>("/api/fleet/settings").then((s) => {
       setIsAdmin(true);
       setSettings(s);
-      setSForm({ enabled: s.enabled, username: s.username ?? "", password: "", poll_minutes: String(s.poll_minutes), offhours_alert: s.offhours_alert, work_start: s.work_start ?? "06:00", work_end: s.work_end ?? "20:00" });
+      setSForm({ enabled: s.enabled, username: s.username ?? "", password: "", poll_minutes: String(s.poll_minutes), offhours_alert: s.offhours_alert, work_start: s.work_start ?? "06:00", work_end: s.work_end ?? "20:00", speed_alert: s.speed_alert ?? false, speed_limit: s.speed_limit == null ? "" : String(s.speed_limit) });
     }).catch(() => setIsAdmin(false));
     // ?vehicle=… (Telegram-link): a napi nézetre ugrik
     const q = (() => { try { return new URLSearchParams(window.location.search).get("vehicle"); } catch { return null; } })();
@@ -160,14 +193,19 @@ export default function AutokPage() {
     if (!selId) return;
     setDayBusy(true);
     try {
-      const [d, tr, at] = await Promise.all([
+      const [d, tr, at, sp, ex] = await Promise.all([
         api.get<DaysResp>(`/api/fleet/vehicles/${selId}/days?date_from=${day}&date_to=${day}${refresh ? "&refresh=true" : ""}`),
         api.get<TrackResp>(`/api/fleet/vehicles/${selId}/track?day=${day}`).catch(() => null),
         api.get<AttendanceResp>(`/api/fleet/vehicles/${selId}/attendance?day=${day}`).catch(() => null),
+        api.get<SpeedResp>(`/api/fleet/vehicles/${selId}/speed?day=${day}`).catch(() => null),
+        api.get<ExtrasResp>(`/api/fleet/vehicles/${selId}/extras?day=${day}`).catch(() => null),
       ]);
       setDaysData(d);
       setTrack(tr);
       setAttendance(at);
+      setSpeed(sp);
+      setExtras(ex);
+      setChanVals(null);
     } catch (e) {
       toast(errorMessage(e), "error");
     } finally {
@@ -184,6 +222,31 @@ export default function AutokPage() {
     api.get<SummaryResp>(`/api/fleet/summary?month=${month}`).then(setSummary).catch((e) => toast(errorMessage(e), "error"));
   }, [tab, month, toast]);
 
+  async function loadChannels(refresh = false) {
+    if (!selId) return;
+    setDayBusy(true);
+    try {
+      const r = await api.get<ChannelsResp>(`/api/fleet/vehicles/${selId}/channels${refresh ? "?refresh=true" : ""}`);
+      setChannels(r);
+      if (r.channels.length === 0) toast(t("fleet.noChannels"), "info");
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    } finally {
+      setDayBusy(false);
+    }
+  }
+
+  async function loadChannelValues(ch: string) {
+    setChanSel(ch);
+    setChanVals(null);
+    if (!ch || !selId) return;
+    try {
+      setChanVals(await api.get<ChannelValues>(`/api/fleet/vehicles/${selId}/channels/${ch}/values?day=${day}`));
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
+
   async function saveSettings() {
     setBusy(true);
     try {
@@ -191,6 +254,7 @@ export default function AutokPage() {
         enabled: sForm.enabled, username: sForm.username || null, password: sForm.password || null,
         poll_minutes: Number(sForm.poll_minutes) || 5, offhours_alert: sForm.offhours_alert,
         work_start: sForm.work_start ? `${sForm.work_start}:00` : null, work_end: sForm.work_end ? `${sForm.work_end}:00` : null,
+        speed_alert: sForm.speed_alert, speed_limit: sForm.speed_limit ? Number(sForm.speed_limit) : null,
       });
       setSettings(s);
       setSForm((f) => ({ ...f, password: "" }));
@@ -359,6 +423,7 @@ export default function AutokPage() {
                     <dt>{t("fleet.lastSignal")}</dt><dd className="font-medium" title={fmtDt(v.last_time)}>{ago(v.last_time)}</dd>
                     <dt>{t("fleet.lastMoved")}</dt><dd className="font-medium">{ago(v.last_moved_at)}</dd>
                     <dt>{t("fleet.todayKm")}</dt><dd className="font-medium">{fmtKm(v.today_km)} · {v.today_trips} {t("fleet.trips")}</dd>
+                    <dt>{t("fleet.todayMax")}</dt><dd className="font-medium">{v.today_max_speed != null ? `${v.today_max_speed} km/h` : "—"}</dd>
                     <dt>{t("fleet.employee")}</dt><dd className="font-medium">{v.employee_name ?? "—"}</dd>
                     {v.note && <><dt>{t("fleet.note")}</dt><dd>{v.note}</dd></>}
                   </dl>
@@ -430,6 +495,55 @@ export default function AutokPage() {
                   </tbody>
                 </table>
               </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold">🏎️ {t("fleet.speedLog")}</h3>
+                  {speed && (
+                    <div className="flex flex-wrap gap-1.5 text-xs">
+                      <span className="rounded bg-slate-100 px-2 py-0.5">{t("fleet.samples")}: {speed.stats.count}{speed.stats.interval_min != null ? ` (~${speed.stats.interval_min} p)` : ""}</span>
+                      <span className="rounded bg-slate-100 px-2 py-0.5">max {speed.stats.max ?? "—"} km/h</span>
+                      <span className="rounded bg-slate-100 px-2 py-0.5">{t("fleet.avgMoving")} {speed.stats.avg_moving ?? "—"} km/h</span>
+                      {speed.limit != null && <span className={`rounded px-2 py-0.5 ${speed.stats.over_count ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-800"}`}>{t("fleet.overLimit", { n: speed.stats.over_count, limit: speed.limit })}{speed.stats.over_minutes ? ` · ~${speed.stats.over_minutes} p` : ""}</span>}
+                    </div>
+                  )}
+                </div>
+                <LineChart points={(speed?.samples ?? []).map((s) => ({ x: new Date(s.at).getTime(), y: s.speed }))} limit={speed?.limit ?? null} unit="" fmtX={(ms) => fmtTime(new Date(ms).toISOString())} />
+                <p className="text-[11px] text-slate-400">{t("fleet.speedHint")}</p>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold">📟 {t("fleet.channels")}</h3>
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <button type="button" onClick={() => void loadChannels(!!(channels || selVehicle?.channels?.length))} disabled={dayBusy} className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100 disabled:opacity-50">🔍 {t("fleet.discoverChannels")}</button>
+                    {(channels?.channels ?? selVehicle?.channels ?? []).length > 0 && (
+                      <select value={chanSel} onChange={(e) => void loadChannelValues(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1 text-sm">
+                        <option value="">{t("fleet.chooseChannel")}</option>
+                        {(channels?.channels ?? selVehicle?.channels ?? []).map((c) => <option key={c.channel} value={String(c.channel)}>{c.name}{c.type ? ` (${c.type})` : ""}</option>)}
+                      </select>
+                    )}
+                  </div>
+                </div>
+                {chanVals ? (
+                  <>
+                    <div className="mb-1 flex flex-wrap gap-1.5 text-xs">
+                      <span className="rounded bg-slate-100 px-2 py-0.5">{chanVals.name}</span>
+                      <span className="rounded bg-slate-100 px-2 py-0.5">min {chanVals.stats.min ?? "—"}</span><span className="rounded bg-slate-100 px-2 py-0.5">max {chanVals.stats.max ?? "—"}</span>
+                      <span className="rounded bg-slate-100 px-2 py-0.5">{t("fleet.first")} {chanVals.stats.first ?? "—"} → {t("fleet.last")} {chanVals.stats.last ?? "—"}</span>
+                    </div>
+                    <LineChart points={chanVals.values.map((x) => ({ x: new Date(x.at).getTime(), y: x.value }))} color="#0891b2" fmtX={(ms) => fmtTime(new Date(ms).toISOString())} />
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-400">{t("fleet.channelsHint")}</p>
+                )}
+              </div>
+              {extras && (extras.borders.length > 0 || extras.doors.length > 0 || extras.errors.length > 0) && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm text-sm">
+                  <h3 className="mb-2 font-semibold">🧭 {t("fleet.extras")}</h3>
+                  {extras.borders.length > 0 && <p>🛂 {t("fleet.borders")}: {extras.borders.map((b, i) => <span key={i} className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs">{fmtTime(b.at)} {b.from} → {b.to}</span>)}</p>}
+                  {extras.doors.length > 0 && <p className="mt-1">🚪 {t("fleet.doors")}: {extras.doors.map((d, i) => <span key={i} className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs">{fmtTime(d.at)} {d.type ?? ""} {String(d.value ?? "")}</span>)}</p>}
+                  {extras.errors.length > 0 && <p className="mt-1 text-xs text-slate-400">{t("fleet.extrasUnavailable")}</p>}
+                </div>
+              )}
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                 <h3 className="mb-2 font-semibold">⏱ {t("fleet.attendanceMatch")}</h3>
                 {!attendance?.employee ? (
@@ -515,6 +629,11 @@ export default function AutokPage() {
               <span>–</span>
               <input type="time" value={sForm.work_end} onChange={(e) => setSForm({ ...sForm, work_end: e.target.value })} className="rounded-lg border border-slate-300 px-2 py-1" />
             </div>
+          </div>
+          <div className="rounded-xl border border-red-100 bg-red-50/40 p-3 text-sm">
+            <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={sForm.speed_alert} onChange={(e) => setSForm({ ...sForm, speed_alert: e.target.checked })} className="h-4 w-4" />🚨 {t("fleet.speedAlert")}</label>
+            <span className="block text-xs text-slate-500">{t("fleet.speedAlertHint")}</span>
+            <label className="mt-2 flex items-center gap-2 text-sm">{t("fleet.speedLimit")}<input type="number" min={30} max={250} value={sForm.speed_limit} onChange={(e) => setSForm({ ...sForm, speed_limit: e.target.value })} className="w-24 rounded-lg border border-slate-300 px-2 py-1" /> km/h</label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => void saveSettings()} disabled={busy} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50">{t("common.save")}</button>

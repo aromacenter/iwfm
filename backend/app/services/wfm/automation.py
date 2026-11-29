@@ -119,6 +119,7 @@ TRIGGERS: dict[str, list[str]] = {
     "timeclock.left_open": ["dolgozo", "mikortol", "munkaido_vege"],
     # 197. kör: céges autó mozog munkaidőn kívül (iTrack)
     "fleet.offhours_move": ["jarmu", "rendszam", "dolgozo", "sebesseg", "idopont", "terkep"],
+    "fleet.speeding": ["jarmu", "rendszam", "dolgozo", "sebesseg", "limit", "idopont", "terkep"],
 }
 
 OPS = ("eq", "ne", "gte", "lte", "contains")

@@ -3959,6 +3959,9 @@ class FleetSettings(Base):
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_daily_sync: Mapped[date | None] = mapped_column(Date, nullable=True)
     last_error: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    # 198. kör: sebesség-túllépés riasztás (km/h küszöb; None = nincs)
+    speed_alert: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    speed_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
@@ -3987,6 +3990,8 @@ class FleetVehicle(Base):
     last_engine_on: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     last_valid: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     last_moved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 198. kör: az eszköz mérőcsatornái (iTrack measurechannels) — felfedezéskor mentve [{channel,name,type}]
+    channels: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -4041,4 +4046,19 @@ class FleetDay(Base):
     trips: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     route_km: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class FleetSample(Base):
+    """198. kör: pozíció-minta (sebesség-napló) — minden új iTrack-jelből egy sor; 90 nap."""
+
+    __tablename__ = "fleet_samples"
+    __table_args__ = (Index("uq_fleet_samples_vehicle_at", "vehicle_id", "at", unique=True),)
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    vehicle_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("fleet_vehicles.id", ondelete="CASCADE"), nullable=False)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    speed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    engine_on: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 

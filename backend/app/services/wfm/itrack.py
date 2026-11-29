@@ -31,6 +31,9 @@ OFFLINE_HOURS = 24
 DEFAULT_WORK_START = time(6, 0)
 DEFAULT_WORK_END = time(20, 0)
 OFFHOURS_AUDIT = "fleet.offhours_move"
+SPEEDING_AUDIT = "fleet.speeding"
+SPEEDING_COOLDOWN_MIN = 60  # járművenként legfeljebb óránként egy riasztás
+SAMPLE_RETENTION_DAYS = 90
 
 
 class ITrackError(Exception):
@@ -119,6 +122,29 @@ class ITrackClient:
     async def persons(self) -> list[dict]:
         return await self.get("/persons") or []
 
+    async def measure_channels(self, target_id: int) -> list[dict]:
+        return _as_list(await self.get(f"/measurechannels/{target_id}"))
+
+    async def measure_values(self, target_id: int, channel: int, frm: datetime, to: datetime) -> list[dict]:
+        return _as_list(await self.get(f"/measurechannels/{target_id}/{channel}/values", {"fromTime": iso(frm), "toTime": iso(to)}))
+
+    async def door_states(self, target_id: int, frm: datetime, to: datetime):
+        return await self.get("/doorstates", {"targetId": target_id, "fromTime": iso(frm), "toTime": iso(to)})
+
+    async def border_crossings(self, target_id: int, frm: datetime, to: datetime) -> list[dict]:
+        return _as_list(await self.get(f"/trip/{target_id}/legal/bordercrossings/interval", {"fromTime": iso(frm), "toTime": iso(to)}))
+
+
+def _as_list(data) -> list:
+    """Az iTrack hol listát, hol {…, values:[…]} burkolót ad — mindkettőből lista."""
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for v in data.values():
+            if isinstance(v, list):
+                return v
+    return []
+
 
 @dataclass
 class FleetConfig:
@@ -127,6 +153,8 @@ class FleetConfig:
     password: str | None = None
     poll_minutes: int = 5
     offhours_alert: bool = False
+    speed_alert: bool = False
+    speed_limit: int | None = None
     work_start: time = DEFAULT_WORK_START
     work_end: time = DEFAULT_WORK_END
 
@@ -149,6 +177,7 @@ async def load_config(db: AsyncSession) -> FleetConfig:
     return FleetConfig(
         enabled=bool(row.enabled), username=row.username, password=decrypt_pii(row.password_encrypted),
         poll_minutes=int(row.poll_minutes or 5), offhours_alert=bool(row.offhours_alert),
+        speed_alert=bool(row.speed_alert), speed_limit=row.speed_limit,
         work_start=row.work_start or DEFAULT_WORK_START, work_end=row.work_end or DEFAULT_WORK_END,
     )
 
@@ -209,7 +238,7 @@ def _in_work_window(cfg: FleetConfig, local: datetime) -> bool:
 
 async def sync_positions(db: AsyncSession, client: ITrackClient, cfg: FleetConfig | None = None, *, now: datetime | None = None) -> int:
     """Utolsó pozíció az aktív járművekre; munkaidőn kívüli mozgásnál riasztás (naponta egyszer/jármű)."""
-    from app.models import FleetVehicle
+    from app.models import FleetSample, FleetVehicle
 
     cfg = cfg or await load_config(db)
     now = now or datetime.now(UTC)
@@ -226,6 +255,13 @@ async def sync_positions(db: AsyncSession, client: ITrackClient, cfg: FleetConfi
         t = _parse_dt(p.get("time"))
         lat, lng = p.get("latitude"), p.get("longitude")
         speed = int(p.get("speed") or 0)
+        # 198. kör: sebesség-napló — minden ÚJ jelből egy minta (ugyanaz az időbélyeg nem duplázódik)
+        prev = v.last_time if v.last_time is None or v.last_time.tzinfo else v.last_time.replace(tzinfo=UTC)
+        if t is not None and (prev is None or t != prev):
+            db.add(FleetSample(vehicle_id=v.id, at=t, lat=float(lat) if lat is not None else None, lng=float(lng) if lng is not None else None,
+                               speed=speed, engine_on=p.get("engineOn") if isinstance(p.get("engineOn"), bool) else None))
+            if cfg.speed_alert and cfg.speed_limit and speed > cfg.speed_limit and (now - t) <= timedelta(minutes=STALE_MINUTES):
+                await _speeding_alert(db, v, speed, t, cfg.speed_limit, float(lat) if lat is not None else None, float(lng) if lng is not None else None)
         v.last_time = t
         v.last_lat = float(lat) if lat is not None else None
         v.last_lng = float(lng) if lng is not None else None
@@ -272,6 +308,67 @@ async def _offhours_alert(db: AsyncSession, vehicle, speed: int, at: datetime) -
         await notify_event(db, "fleet.offhours_move", ctx)
     except Exception:  # noqa: BLE001
         logger.warning("fleet offhours alert failed", exc_info=True)
+
+
+async def _speeding_alert(db: AsyncSession, vehicle, speed: int, at: datetime, limit: int, lat, lng) -> None:
+    """Sebesség-túllépés: járművenként legfeljebb óránként egy esemény + naplósor."""
+    from app.api.deps import record_audit
+    from app.models import AuditEvent, Employee
+
+    last = (
+        await db.execute(
+            select(AuditEvent.created_at).where(AuditEvent.action == SPEEDING_AUDIT, AuditEvent.entity_id == str(vehicle.id))
+            .order_by(AuditEvent.created_at.desc()).limit(1)
+        )
+    ).scalar_one_or_none()
+    if last is not None:
+        last = last if last.tzinfo else last.replace(tzinfo=UTC)
+        if (at - last) < timedelta(minutes=SPEEDING_COOLDOWN_MIN):
+            return
+    emp = None
+    if vehicle.employee_id:
+        emp = (await db.execute(select(Employee).where(Employee.id == vehicle.employee_id))).scalar_one_or_none()
+    ctx = {
+        "jarmu": vehicle.name, "rendszam": vehicle.plate or "", "dolgozo": f"{emp.last_name} {emp.first_name}" if emp else "—",
+        "sebesseg": speed, "limit": limit, "idopont": at.astimezone(_BUDAPEST).strftime("%Y-%m-%d %H:%M"),
+        "terkep": f"https://www.openstreetmap.org/?mlat={lat}&mlon={lng}#map=15/{lat}/{lng}" if lat is not None else "", "_vehicle_id": str(vehicle.id),
+    }
+    await record_audit(db, actor=None, action=SPEEDING_AUDIT, entity_type="fleet_vehicle", entity_id=str(vehicle.id), detail={"speed": speed, "limit": limit, "at": ctx["idopont"]})
+    try:
+        from app.services.wfm.automation import fire_event
+        from app.services.wfm.telegram import notify_event
+
+        fire_event("fleet.speeding", ctx)
+        await notify_event(db, "fleet.speeding", ctx)
+    except Exception:  # noqa: BLE001
+        logger.warning("fleet speeding alert failed", exc_info=True)
+
+
+async def discover_channels(db: AsyncSession, client: ITrackClient, vehicle) -> list[dict]:
+    """Mérőcsatornák felfedezése (eszközfüggő: üzemanyag, hőmérséklet, feszültség…) — a járműre mentve."""
+    raw = _as_list(await client.measure_channels(vehicle.itrack_id))
+    out = []
+    for c in raw:
+        if not isinstance(c, dict):
+            continue
+        ch = c.get("channel", c.get("id"))
+        if ch is None:
+            continue
+        out.append({"channel": int(ch), "name": str(c.get("name") or f"#{ch}")[:64], "type": str(c.get("type") or "")[:32]})
+    vehicle.channels = out
+    await db.flush()
+    return out
+
+
+async def purge_samples(db: AsyncSession, *, now: datetime | None = None) -> int:
+    """90 napnál régebbi minták törlése (a napi körben)."""
+    from sqlalchemy import delete
+
+    from app.models import FleetSample
+
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=SAMPLE_RETENTION_DAYS)
+    res = await db.execute(delete(FleetSample).where(FleetSample.at < cutoff))
+    return int(res.rowcount or 0)
 
 
 async def sync_day(db: AsyncSession, client: ITrackClient, vehicle, day: date) -> "FleetDay":  # noqa: F821
@@ -380,6 +477,7 @@ async def run_fleet_poll(db: AsyncSession, *, now: datetime | None = None) -> in
             await sync_vehicles(db, client)
             for v in (await db.execute(select(FleetVehicle).where(FleetVehicle.active.is_(True)))).scalars().all():
                 await sync_day(db, client, v, today - timedelta(days=1))
+            await purge_samples(db, now=now)
             row.last_daily_sync = today
         row.last_sync_at = now
         row.last_error = None

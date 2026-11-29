@@ -68,6 +68,7 @@ from app.models.models import (  # noqa: F401
     FleetVehicle,
     FleetRoute,
     FleetDay,
+    FleetSample,
     WebhookEndpoint,
     ApiKey,
     PartnerStock,

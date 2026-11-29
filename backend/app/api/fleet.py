@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db, record_audit, require_perm, require_role
-from app.models import Employee, FleetDay, FleetRoute, FleetVehicle, TimeEntry, User
+from app.models import Employee, FleetDay, FleetRoute, FleetSample, FleetVehicle, TimeEntry, User
 from app.services.wfm import itrack
 
 router = APIRouter()
@@ -32,6 +32,8 @@ class FleetSettingsBody(BaseModel):
     offhours_alert: bool = False
     work_start: time | None = None
     work_end: time | None = None
+    speed_alert: bool = False
+    speed_limit: int | None = Field(default=None, ge=30, le=250)
 
 
 def _settings_out(row) -> dict:
@@ -43,6 +45,7 @@ def _settings_out(row) -> dict:
         "last_sync_at": row.last_sync_at.isoformat() if row.last_sync_at else None,
         "last_daily_sync": row.last_daily_sync.isoformat() if row.last_daily_sync else None,
         "last_error": row.last_error,
+        "speed_alert": bool(row.speed_alert), "speed_limit": row.speed_limit,
     }
 
 
@@ -67,6 +70,8 @@ async def put_settings(body: FleetSettingsBody, request: Request, db: AsyncSessi
     row.offhours_alert = body.offhours_alert
     row.work_start = body.work_start
     row.work_end = body.work_end
+    row.speed_alert = body.speed_alert
+    row.speed_limit = body.speed_limit
     await record_audit(
         db, actor=actor, action="fleet.settings", entity_type="settings", entity_id="fleet",
         detail={"enabled": body.enabled, "username": row.username, "password_changed": bool(body.password), "poll_minutes": body.poll_minutes, "offhours_alert": body.offhours_alert},
@@ -113,6 +118,7 @@ def _vehicle_out(v, emp_name: str | None, today_day) -> dict:
         "last_moved_at": v.last_moved_at.isoformat() if v.last_moved_at else None,
         "today_km": (round(today_day.to_km - today_day.from_km, 1) if today_day and today_day.from_km is not None and today_day.to_km is not None else (today_day.route_km if today_day else None)),
         "today_trips": today_day.trips if today_day else 0,
+        "channels": v.channels or [],
     }
 
 
@@ -133,7 +139,12 @@ async def list_vehicles(include_inactive: bool = False, db: AsyncSession = Depen
     today = datetime.now(UTC).astimezone(_BUDAPEST).date()
     days = {d.vehicle_id: d for d in (await db.execute(select(FleetDay).where(FleetDay.day == today))).scalars().all()}
     row = await itrack.get_settings_row(db)
-    out = {"vehicles": [_vehicle_out(v, names.get(v.employee_id), days.get(v.id)) for v in vehicles], "last_sync_at": row.last_sync_at.isoformat() if row.last_sync_at else None, "last_error": row.last_error, "enabled": bool(row.enabled)}
+    # 198. kör: mai max sebesség a mintákból
+    from sqlalchemy import func as _f
+
+    frm, to = itrack.day_bounds(today)
+    maxes = {vid: mx for vid, mx in (await db.execute(select(FleetSample.vehicle_id, _f.max(FleetSample.speed)).where(FleetSample.at >= frm, FleetSample.at < to).group_by(FleetSample.vehicle_id))).all()}
+    out = {"vehicles": [dict(_vehicle_out(v, names.get(v.employee_id), days.get(v.id)), today_max_speed=maxes.get(v.id)) for v in vehicles], "last_sync_at": row.last_sync_at.isoformat() if row.last_sync_at else None, "last_error": row.last_error, "enabled": bool(row.enabled)}
     await db.commit()
     return out
 
@@ -308,6 +319,108 @@ async def vehicle_attendance(vehicle_id: str, day: date = Query(...), db: AsyncS
             events.append({"kind": kind, "at": at.isoformat(), "clock_geo": geo, "vehicle": veh_pos, "distance_m": dist})
     events.sort(key=lambda x: x["at"])
     return {"employee": {"id": str(emp.id), "name": f"{emp.last_name} {emp.first_name}"} if emp else None, "events": events}
+
+
+# ── 198. kör: sebesség-napló, mérőcsatornák, ajtók, határátlépések ──
+
+@router.get("/vehicles/{vehicle_id}/speed")
+async def vehicle_speed(vehicle_id: str, day: date = Query(...), db: AsyncSession = Depends(get_db), _: User = Depends(require_perm("fleet"))):
+    """Sebesség-minták egy napra (a lekérdezési gyakoriság szerinti sűrűséggel) + statisztika."""
+    v = await _vehicle(db, vehicle_id)
+    frm, to = itrack.day_bounds(day)
+    rows = (await db.execute(select(FleetSample).where(FleetSample.vehicle_id == v.id, FleetSample.at >= frm, FleetSample.at < to).order_by(FleetSample.at))).scalars().all()
+    cfg = await itrack.load_config(db)
+    limit = cfg.speed_limit
+    samples = [{"at": (s.at if s.at.tzinfo else s.at.replace(tzinfo=UTC)).isoformat(), "speed": s.speed, "lat": s.lat, "lng": s.lng, "engine_on": s.engine_on} for s in rows]
+    moving = [s.speed for s in rows if s.speed > itrack.MOVING_SPEED]
+    over = [s for s in rows if limit and s.speed > limit]
+    # túllépés-percek: a minták közti átlagos intervallum alapján becsülve
+    interval_min = None
+    if len(rows) > 1:
+        span = (rows[-1].at - rows[0].at).total_seconds() / 60
+        interval_min = round(span / (len(rows) - 1), 1) if span > 0 else None
+    return {
+        "vehicle_id": str(v.id), "day": day.isoformat(), "limit": limit, "samples": samples,
+        "stats": {"count": len(rows), "max": max((s.speed for s in rows), default=None), "avg_moving": round(sum(moving) / len(moving)) if moving else None,
+                  "moving_samples": len(moving), "over_count": len(over), "over_minutes": round(len(over) * interval_min) if (over and interval_min) else (0 if limit else None),
+                  "interval_min": interval_min, "first": samples[0]["at"] if samples else None, "last": samples[-1]["at"] if samples else None},
+    }
+
+
+@router.get("/vehicles/{vehicle_id}/channels")
+async def vehicle_channels(vehicle_id: str, refresh: bool = False, db: AsyncSession = Depends(get_db), _: User = Depends(require_perm("fleet"))):
+    """A jármű mérőcsatornái (eszközfüggő) — gyorsítótárból, vagy élő felfedezéssel."""
+    v = await _vehicle(db, vehicle_id)
+    if v.channels and not refresh:
+        return {"vehicle_id": str(v.id), "channels": v.channels, "source": "cache"}
+    client = await itrack.get_client(db)
+    if client is None:
+        return {"vehicle_id": str(v.id), "channels": v.channels or [], "source": "cache"}
+    try:
+        chans = await itrack.discover_channels(db, client, v)
+    except itrack.ITrackError as exc:
+        raise HTTPException(status_code=502, detail={"code": "fleet.channels_failed", "status": exc.status})
+    await db.commit()
+    return {"vehicle_id": str(v.id), "channels": chans, "source": "live"}
+
+
+@router.get("/vehicles/{vehicle_id}/channels/{channel}/values")
+async def vehicle_channel_values(vehicle_id: str, channel: int, day: date = Query(...), db: AsyncSession = Depends(get_db), _: User = Depends(require_perm("fleet"))):
+    """Egy mérőcsatorna értékei egy napra (élő az iTrack-ből)."""
+    v = await _vehicle(db, vehicle_id)
+    client = await itrack.get_client(db)
+    if client is None:
+        raise HTTPException(status_code=422, detail={"code": "fleet.not_configured"})
+    frm, to = itrack.day_bounds(day)
+    try:
+        raw = itrack._as_list(await client.measure_values(v.itrack_id, channel, frm, to))
+    except itrack.ITrackError as exc:
+        raise HTTPException(status_code=502, detail={"code": "fleet.channels_failed", "status": exc.status})
+    values = []
+    for x in raw:
+        if not isinstance(x, dict):
+            continue
+        t = itrack._parse_dt(x.get("time"))
+        val = x.get("value")
+        if t is None or val is None:
+            continue
+        try:
+            values.append({"at": t.isoformat(), "value": float(val)})
+        except (TypeError, ValueError):
+            continue
+    nums = [x["value"] for x in values]
+    meta = next((c for c in (v.channels or []) if int(c.get("channel", -1)) == channel), None)
+    return {"vehicle_id": str(v.id), "channel": channel, "name": meta["name"] if meta else f"#{channel}", "type": meta.get("type") if meta else None,
+            "day": day.isoformat(), "values": values,
+            "stats": {"count": len(nums), "min": min(nums) if nums else None, "max": max(nums) if nums else None, "last": nums[-1] if nums else None, "first": nums[0] if nums else None}}
+
+
+@router.get("/vehicles/{vehicle_id}/extras")
+async def vehicle_extras(vehicle_id: str, day: date = Query(...), db: AsyncSession = Depends(get_db), _: User = Depends(require_perm("fleet"))):
+    """Ajtó-állapotok és határátlépések egy napra (élő; ha az előfizetés nem adja, üres)."""
+    v = await _vehicle(db, vehicle_id)
+    client = await itrack.get_client(db)
+    out = {"vehicle_id": str(v.id), "day": day.isoformat(), "borders": [], "doors": [], "doors_raw": None, "errors": []}
+    if client is None:
+        return out
+    frm, to = itrack.day_bounds(day)
+    try:
+        for b in itrack._as_list(await client.border_crossings(v.itrack_id, frm, to)):
+            if isinstance(b, dict):
+                t = itrack._parse_dt(b.get("time"))
+                out["borders"].append({"at": t.isoformat() if t else None, "from": b.get("fromCountryCode"), "to": b.get("toCountryCode")})
+    except Exception as exc:  # noqa: BLE001
+        out["errors"].append(f"borders: {str(exc)[:80]}")
+    try:
+        raw = await client.door_states(v.itrack_id, frm, to)
+        out["doors_raw"] = raw if isinstance(raw, (dict, list)) else None
+        for d in itrack._as_list(raw):
+            if isinstance(d, dict):
+                t = itrack._parse_dt(d.get("time") or d.get("validUntilTime"))
+                out["doors"].append({"at": t.isoformat() if t else None, "type": d.get("type"), "value": d.get("value", d.get("state"))})
+    except Exception as exc:  # noqa: BLE001
+        out["errors"].append(f"doors: {str(exc)[:80]}")
+    return out
 
 
 # ── havi összesítő + útnyilvántartás export ──
