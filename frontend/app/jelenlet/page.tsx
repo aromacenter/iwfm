@@ -58,6 +58,8 @@ export default function JelenletPage() {
   const [editEntry, setEditEntry] = useState<EntryOut | null>(null);
   const [editForm, setEditForm] = useState({ date: "", in_time: "", out_date: "", out_time: "", break_minutes: 0, note: "" });
   const [editError, setEditError] = useState<string | null>(null);
+  // Heti timecard: a kezdésre/végzésre kattintva beírható mező, Enter ment (PATCH, naplózva), Esc elvet
+  const [inline, setInline] = useState<{ id: string; field: "in" | "out"; value: string } | null>(null);
   // 2e9c7b96: távollét közvetlen rögzítése (azonnal jóváhagyott)
   const [leaveForm, setLeaveForm] = useState<{ employee_id: string; type: string; start_date: string; end_date: string; reason: string } | null>(null);
   const [leaveError, setLeaveError] = useState<string | null>(null);
@@ -203,6 +205,71 @@ export default function JelenletPage() {
       setBusy(false);
     }
   }
+
+  function startInline(entry: EntryOut, field: "in" | "out") {
+    const value = field === "in" ? localParts(entry.clock_in).time : entry.clock_out ? localParts(entry.clock_out).time : "";
+    setInline({ id: entry.id, field, value });
+  }
+
+  async function saveInline(entry: EntryOut) {
+    if (!inline || inline.id !== entry.id || !inline.value) return;
+    let iso: string;
+    if (inline.field === "in") {
+      iso = toIso(localParts(entry.clock_in).date, inline.value);
+    } else {
+      const base = entry.clock_out ? localParts(entry.clock_out).date : localParts(entry.clock_in).date;
+      iso = toIso(base, inline.value);
+      // nyitott bejegyzés éjszakai műszakkal: a kezdés előtti óra = másnap
+      if (!entry.clock_out && new Date(iso).getTime() <= new Date(entry.clock_in).getTime()) {
+        const next = new Date(`${base}T00:00:00`);
+        next.setDate(next.getDate() + 1);
+        iso = toIso(isoDate(next), inline.value);
+      }
+    }
+    setBusy(true);
+    try {
+      await api.patch(`/api/time-entries/${entry.id}`, inline.field === "in" ? { clock_in: iso } : { clock_out: iso });
+      toast(t("common.saved"), "success");
+      setInline(null);
+      load();
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Timecard-cella egy időpontja: kattintásra mező, Enter ment, Esc/blur elvet. */
+  const inlineTime = (entry: EntryOut, field: "in" | "out") => {
+    if (inline && inline.id === entry.id && inline.field === field) {
+      return (
+        <input
+          type="time"
+          autoFocus
+          value={inline.value}
+          disabled={busy}
+          onChange={(e) => setInline({ ...inline, value: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") { e.preventDefault(); void saveInline(entry); }
+            if (e.key === "Escape") setInline(null);
+          }}
+          onBlur={() => { if (!busy) setInline(null); }}
+          className="w-[4.8rem] rounded border border-indigo-400 bg-white px-1 py-0 text-xs text-slate-900 outline-none"
+        />
+      );
+    }
+    const open = field === "out" && !entry.clock_out;
+    return (
+      <button
+        type="button"
+        title={t("att.inlineHint")}
+        onClick={() => startInline(entry, field)}
+        className={`rounded px-0.5 hover:bg-indigo-50 hover:text-indigo-700 ${open ? "font-medium text-emerald-600" : ""}`}
+      >
+        {field === "in" ? fmtTime(entry.clock_in) : entry.clock_out ? fmtTime(entry.clock_out) : t("att.open")}
+      </button>
+    );
+  };
 
   async function exportPayroll(format: "csv" | "xlsx") {
     try {
@@ -420,13 +487,8 @@ export default function JelenletPage() {
                             ) : (
                               <>
                                 {cellEntries.map((entry) => (
-                                  <div key={entry.id} className="text-xs text-slate-600">
-                                    {fmtTime(entry.clock_in)}–
-                                    {entry.clock_out ? (
-                                      fmtTime(entry.clock_out)
-                                    ) : (
-                                      <span className="font-medium text-emerald-600">{t("att.open")}</span>
-                                    )}
+                                  <div key={entry.id} className="whitespace-nowrap text-xs text-slate-600">
+                                    {inlineTime(entry, "in")}–{inlineTime(entry, "out")}
                                   </div>
                                 ))}
                                 {minutes > 0 && (

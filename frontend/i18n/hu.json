@@ -1812,6 +1812,7 @@
     "weekTotal": "Heti összes",
     "dayTotal": "{hours} h",
     "noEntries": "—",
+    "inlineHint": "Kattints a módosításhoz — Enter ment, Esc elvet (naplózva)",
     "viewPunches": "Blokkolások",
     "punchTime": "Idő",
     "punchEvent": "Esemény",

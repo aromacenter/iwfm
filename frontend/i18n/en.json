@@ -1812,6 +1812,7 @@
     "weekTotal": "Week total",
     "dayTotal": "{hours} h",
     "noEntries": "—",
+    "inlineHint": "Click to edit — Enter saves, Esc cancels (audited)",
     "viewPunches": "Punch log",
     "punchTime": "Time",
     "punchEvent": "Event",
