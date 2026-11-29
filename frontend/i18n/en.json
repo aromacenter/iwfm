@@ -210,6 +210,9 @@
     "bugs": "Bug reports",
     "mailing": "E-mail sending",
     "priceIndexation": "Price increase",
+    "sub": {
+      "machines": "Machines"
+    },
     "groups": {
       "overview": "Overview",
       "operations": "Operations",
@@ -218,6 +221,7 @@
       "system": "System",
       "personal": "Personal",
       "vending": "Vending",
+      "telemetry": "Telemetry",
       "parts": "Parts",
       "learning": "Training"
     },

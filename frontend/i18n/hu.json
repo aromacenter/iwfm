@@ -210,6 +210,9 @@
     "bugs": "Hibabejelentések",
     "mailing": "Levélküldés",
     "priceIndexation": "Áremelés",
+    "sub": {
+      "machines": "Gépek"
+    },
     "groups": {
       "overview": "Áttekintés",
       "operations": "Munkavégzés",
@@ -218,6 +221,7 @@
       "system": "Rendszer",
       "personal": "Saját",
       "vending": "Vending",
+      "telemetry": "Telemetria",
       "parts": "Alkatrészek",
       "learning": "Oktatás"
     },

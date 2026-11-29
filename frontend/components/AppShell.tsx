@@ -28,6 +28,9 @@ interface NavItem {
   icon: LucideIcon;
   // kapcsolható modul kulcsa — kikapcsolt modulnál a menüpont eltűnik
   module?: string;
+  // 196. kör: alcsoport a szekción belül (pl. Telemetria → Gépek / Autók) — az
+  // azonos `sub` kulcsú, egymás után álló tételek fölé egy alcím kerül
+  sub?: string;
 }
 
 interface NavGroup {
@@ -107,11 +110,13 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    labelKey: "nav.groups.vending",
+    // 196. kör: „Telemetria” szekció alcsoportokkal — most Gépek (a korábbi
+    // Vending-tartalom), később Autók stb. ugyanide, saját `sub` kulccsal
+    labelKey: "nav.groups.telemetry",
     items: [
-      { href: "/kave-fizetes", key: "nav.saferpay", perm: "invoicing", icon: Smartphone, module: "saferpay" },
-      { href: "/vending-telemetria", key: "nav.vendingTelemetry", perm: "invoicing", icon: RadioTower, module: "saferpay" },
-      { href: "/vending-promocio", key: "nav.vendingPromo", perm: "invoicing", icon: ImageIcon, module: "saferpay" },
+      { href: "/kave-fizetes", key: "nav.saferpay", perm: "invoicing", icon: Smartphone, module: "saferpay", sub: "nav.sub.machines" },
+      { href: "/vending-telemetria", key: "nav.vendingTelemetry", perm: "invoicing", icon: RadioTower, module: "saferpay", sub: "nav.sub.machines" },
+      { href: "/vending-promocio", key: "nav.vendingPromo", perm: "invoicing", icon: ImageIcon, module: "saferpay", sub: "nav.sub.machines" },
     ],
   },
   {
@@ -251,7 +256,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   // A mentett sorrend a LÁTHATÓ szekciókra vonatkozik; az újak a végére kerülnek.
   function sortBySaved(visible: string[]): string[] {
-    const saved = groupOrder.filter((k) => visible.includes(k));
+    // a korábbi „Vending” szekció mentett helye a „Telemetria” szekcióé lett (196. kör)
+    const saved = groupOrder
+      .map((k) => (k === "nav.groups.vending" ? "nav.groups.telemetry" : k))
+      .filter((k) => visible.includes(k));
     return [...saved, ...visible.filter((k) => !saved.includes(k))];
   }
 
@@ -394,21 +402,29 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </p>
               {!collapsed && (
                 <div className="space-y-0.5">
-                  {group.items.map((item) => {
+                  {group.items.map((item, idx) => {
                     const active = pathname.startsWith(item.href);
+                    const prev = idx > 0 ? group.items[idx - 1] : null;
+                    const subHeader = item.sub && (!prev || prev.sub !== item.sub) ? item.sub : null;
                     return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                          active
-                            ? "bg-indigo-50 text-indigo-700"
-                            : "text-slate-600 hover:bg-slate-100"
-                        }`}
-                      >
-                        <item.icon aria-hidden className={`h-[18px] w-[18px] shrink-0 ${active ? "text-indigo-600" : "text-slate-400"}`} strokeWidth={1.75} />
-                        {t(item.key)}
-                      </Link>
+                      <div key={item.href}>
+                        {subHeader && (
+                          <div className="mt-1.5 px-3 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                            {t(subHeader)}
+                          </div>
+                        )}
+                        <Link
+                          href={item.href}
+                          className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${item.sub ? "ml-3" : ""} ${
+                            active
+                              ? "bg-indigo-50 text-indigo-700"
+                              : "text-slate-600 hover:bg-slate-100"
+                          }`}
+                        >
+                          <item.icon aria-hidden className={`h-[18px] w-[18px] shrink-0 ${active ? "text-indigo-600" : "text-slate-400"}`} strokeWidth={1.75} />
+                          {t(item.key)}
+                        </Link>
+                      </div>
                     );
                   })}
                 </div>
