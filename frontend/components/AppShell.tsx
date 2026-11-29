@@ -17,7 +17,7 @@ import { requestFlush, useOffline } from "@/lib/offline";
 import { usePerms } from "@/lib/perms";
 import type { AuthUser } from "@/lib/types";
 import {
-  ArrowLeftRight, BookMarked, BookOpen, BookText, Boxes, Briefcase, Bug, CalendarCheck, CalendarDays, CalendarOff, CalendarRange, ClipboardList, Clock, Coffee, Cog, GraduationCap, Hammer, Handshake, History, Inbox, LayoutDashboard, ListChecks, ListTodo, MailQuestion, Package, PackageCheck, PieChart, RadioTower, Receipt, RefreshCw, ScrollText, Settings, ShoppingCart, Smartphone, Tags, Timer, TrendingUp, Truck, Users, Wallet, Warehouse, Wrench, Zap,
+  ArrowLeftRight, BookMarked, BookOpen, BookText, Boxes, Briefcase, Bug, CalendarCheck, Car, CalendarDays, CalendarOff, CalendarRange, ClipboardList, Clock, Coffee, Cog, GraduationCap, Hammer, Handshake, History, Inbox, LayoutDashboard, ListChecks, ListTodo, MailQuestion, Package, PackageCheck, PieChart, RadioTower, Receipt, RefreshCw, ScrollText, Settings, ShoppingCart, Smartphone, Tags, Timer, TrendingUp, Truck, Users, Wallet, Warehouse, Wrench, Zap,
   Image as ImageIcon, Mail, Map as MapIcon, type LucideIcon,
 } from "lucide-react";
 
@@ -117,6 +117,8 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/kave-fizetes", key: "nav.saferpay", perm: "invoicing", icon: Smartphone, module: "saferpay", sub: "nav.sub.machines" },
       { href: "/vending-telemetria", key: "nav.vendingTelemetry", perm: "invoicing", icon: RadioTower, module: "saferpay", sub: "nav.sub.machines" },
       { href: "/vending-promocio", key: "nav.vendingPromo", perm: "invoicing", icon: ImageIcon, module: "saferpay", sub: "nav.sub.machines" },
+      // 197. kör: Autók — iTrack flottakövetés
+      { href: "/autok", key: "nav.fleet", perm: "fleet", icon: Car, module: "fleet", sub: "nav.sub.vehicles" },
     ],
   },
   {

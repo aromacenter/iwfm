@@ -117,6 +117,8 @@ TRIGGERS: dict[str, list[str]] = {
     ],
     # 192. kör: a munkaidő vége után is nyitva maradt blokkolás (emlékeztető ment)
     "timeclock.left_open": ["dolgozo", "mikortol", "munkaido_vege"],
+    # 197. kör: céges autó mozog munkaidőn kívül (iTrack)
+    "fleet.offhours_move": ["jarmu", "rendszam", "dolgozo", "sebesseg", "idopont", "terkep"],
 }
 
 OPS = ("eq", "ne", "gte", "lte", "contains")

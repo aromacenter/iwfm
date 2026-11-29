@@ -433,6 +433,18 @@ async def run_pending_notifications(db: AsyncSession) -> dict:
         logging.getLogger(__name__).warning("shift reminders failed", exc_info=True)
         shift_rem = 0
 
+    # 197. kör: iTrack flotta — pozíció-frissítés és napi összesítés (best-effort)
+    from app.services.wfm.itrack import run_fleet_poll
+
+    try:
+        fleet_updated = await run_fleet_poll(db)
+        await db.commit()
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).warning("fleet poll failed", exc_info=True)
+        fleet_updated = 0
+
     # Telegram: dolgozói összekapcsolások feldolgozása (best-effort).
     from app.services.wfm.telegram import process_updates
 
@@ -543,7 +555,7 @@ async def run_pending_notifications(db: AsyncSession) -> dict:
         stale_closed = 0
 
     row = await get_or_create_settings(db)
-    result = {"daily": False, "backup": False, "open_reminders": closed, "shift_reminders": shift_rem,
+    result = {"daily": False, "backup": False, "open_reminders": closed, "shift_reminders": shift_rem, "fleet": fleet_updated,
               "telegram_link": tg_linked, "calendar": cal_added, "mt_check": mt_ran,
               "stale_timers": stale_closed, "weekly": False, "reminders": 0, "learning": 0}
     recipients = _recipients(row)

@@ -53,6 +53,8 @@ def event_link(event: str, ctx: dict) -> str | None:
         return frontend_url("/aremeles")
     if event in ("timeclock.far", "timeclock.left_open"):
         return frontend_url("/jelenlet")
+    if event == "fleet.offhours_move":
+        return frontend_url(f"/autok?vehicle={_q(g('_vehicle_id'))}") if g("_vehicle_id") else frontend_url("/autok")
     if event in ("parts.low", "parts.request"):
         return frontend_url(f"/alkatreszek?q={_q(g('cikkszam'))}") if g("cikkszam") else frontend_url("/alkatreszek")
     return None

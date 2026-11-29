@@ -3938,3 +3938,107 @@ class WorkRulesSettings(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+
+# ── 197. kör: Telemetria → Autók (iTrack flottakövetés) ─────────────────────
+
+class FleetSettings(Base):
+    """iTrack-kapcsolat (egyetlen sor, id=1): HTTP Basic belépés titkosítva,
+    lekérdezési gyakoriság, munkaidőn kívüli mozgás riasztása."""
+
+    __tablename__ = "fleet_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    username: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    password_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    poll_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=5, server_default="5")
+    offhours_alert: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    work_start: Mapped[time | None] = mapped_column(Time, nullable=True)
+    work_end: Mapped[time | None] = mapped_column(Time, nullable=True)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_daily_sync: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class FleetVehicle(Base):
+    """Követett jármű (iTrack „target”) + saját adatok: rendszám, dolgozó, utolsó pozíció."""
+
+    __tablename__ = "fleet_vehicles"
+    __table_args__ = (Index("uq_fleet_vehicles_itrack", "itrack_id", unique=True),)
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    itrack_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    plate: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="1")
+    note: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    last_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_speed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_engine_on: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    last_valid: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    last_moved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class FleetRoute(Base):
+    """Egy út (iTrack route): honnan–hová, km, időtartam, magán/céges, sofőr."""
+
+    __tablename__ = "fleet_routes"
+    __table_args__ = (
+        Index("uq_fleet_routes_vehicle_start", "vehicle_id", "start_at", unique=True),
+        Index("ix_fleet_routes_vehicle_day", "vehicle_id", "day"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    vehicle_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("fleet_vehicles.id", ondelete="CASCADE"), nullable=False
+    )
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    start_place: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    stop_place: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    start_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    start_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    stop_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    stop_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    distance_km: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    duration_s: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    private: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    driver_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+
+class FleetDay(Base):
+    """Napi összesítő járművenként: km-óra, magán/céges km, útdíj, utak száma."""
+
+    __tablename__ = "fleet_days"
+    __table_args__ = (Index("uq_fleet_days_vehicle_day", "vehicle_id", "day", unique=True),)
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    vehicle_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("fleet_vehicles.id", ondelete="CASCADE"), nullable=False
+    )
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    from_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    to_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    private_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    corporate_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    toll_gross: Mapped[float | None] = mapped_column(Float, nullable=True)
+    toll_net: Mapped[float | None] = mapped_column(Float, nullable=True)
+    trips: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    route_km: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+

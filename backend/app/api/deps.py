@@ -51,6 +51,7 @@ FEATURES = (
     "learning",       # X-Learning: tananyagok, kiosztás, eredmények (vezetői rész)
     "import_export",  # import/export
     "payroll",        # bérexport
+    "fleet",          # Telemetria → Autók (iTrack flottakövetés, 197. kör)
     "my_schedule",    # saját beosztás (önkiszolgáló)
     "my_tasks",       # saját feladatok/munkalap (önkiszolgáló)
     "delete",         # törlés funkciók (alapból csak admin)
@@ -61,7 +62,7 @@ DEFAULT_MATRIX: dict[str, list[str]] = {
     "manager": [
         "dashboard", "tasks", "schedule", "attendance", "timeoff", "employees",
         "partners", "machines", "products", "settlements", "invoicing",
-        "agent_report", "service", "import_export", "payroll", "parts", "learning", "pickup",
+        "agent_report", "service", "import_export", "payroll", "parts", "learning", "pickup", "fleet",
     ],
     "uzletkoto": [
         "dashboard", "partners", "machines", "products", "settlements",
