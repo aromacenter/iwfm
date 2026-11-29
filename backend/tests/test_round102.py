@@ -58,7 +58,7 @@ async def _mk_rental_partner(client, mgr, name, tax="11111111-1-11", machines=1,
     return partner
 
 
-async def test_fixed_rental_billing(client, manager, no_invoice):
+async def test_fixed_rental_billing(client, manager, no_invoice, calendar_safe_billing):
     """A billing_day napján elszámolás + számla készül gépenkénti tétellel,
     havonta csak egyszer; összevonásnál a társ-cím gépei is rákerülnek."""
     import app.db as app_db

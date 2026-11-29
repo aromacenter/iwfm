@@ -287,7 +287,9 @@ async def run_fixed_rental_billing(db: AsyncSession, now: datetime | None = None
     # 171. kör: azonos adószámú címek SAJÁT fix szerződéssel, mind összevonásra
     # állítva és azonos számlázási beállítással → EGY számla a legrégebbi
     # szerződés partnerére, szerződésenként egy tétellel
-    contracts = sorted(contracts, key=lambda x: (x.valid_from, str(x.partner_id)))
+    # determinisztikus: azonos valid_from esetén a korábban létrehozott az elsődleges
+    # (a str(partner_id) szerinti rendezés véletlenszerűen választott fő partnert)
+    contracts = sorted(contracts, key=lambda x: (x.valid_from, x.created_at.isoformat() if x.created_at else "", str(x.id)))
     co_map, skip = await _merge_groups(db, contracts, today, now_local)
     for c in contracts:
         if c.id in skip:

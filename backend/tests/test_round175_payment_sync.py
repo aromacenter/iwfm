@@ -47,7 +47,7 @@ async def _invoiced_settlement(client, mgr, name, tax):
     return p, rows[0]
 
 
-async def test_sync_marks_paid_with_billingo_date(client, manager, no_invoice, paid_in_billingo):
+async def test_sync_marks_paid_with_billingo_date(client, manager, no_invoice, paid_in_billingo, calendar_safe_billing):
     import app.db as app_db
     from app.models import AuditEvent, Settlement
     from app.services.wfm import payment_sync
@@ -79,7 +79,7 @@ async def test_sync_marks_paid_with_billingo_date(client, manager, no_invoice, p
         assert rows == []
 
 
-async def test_sync_leaves_unpaid_and_stops_on_errors(client, manager, no_invoice, paid_in_billingo):
+async def test_sync_leaves_unpaid_and_stops_on_errors(client, manager, no_invoice, paid_in_billingo, calendar_safe_billing):
     import app.db as app_db
     from app.services.wfm import payment_sync
 

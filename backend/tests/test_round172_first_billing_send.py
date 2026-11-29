@@ -52,7 +52,7 @@ async def test_contract_created_after_billing_day_bills_next_month(client, manag
         assert _is_due(c, nxt, _local_now(None).replace(year=nxt.year, month=nxt.month, day=nxt.day))
 
 
-async def test_auto_invoice_is_sent_and_retried(client, manager, no_invoice, monkeypatch):
+async def test_auto_invoice_is_sent_and_retried(client, manager, no_invoice, monkeypatch, calendar_safe_billing):
     import app.db as app_db
     from app.services.wfm import invoicing, rental_billing
     from app.services.wfm.rental_billing import resend_unsent_invoices, run_fixed_rental_billing
@@ -97,7 +97,7 @@ async def test_auto_invoice_is_sent_and_retried(client, manager, no_invoice, mon
         assert await resend_unsent_invoices(db, now=datetime.now(UTC) + timedelta(hours=72)) == 0
 
 
-async def test_auto_invoice_sent_immediately_when_billingo_ok(client, manager, no_invoice, monkeypatch):
+async def test_auto_invoice_sent_immediately_when_billingo_ok(client, manager, no_invoice, monkeypatch, calendar_safe_billing):
     import app.db as app_db
     from app.services.wfm import invoicing
     from app.services.wfm.rental_billing import run_fixed_rental_billing

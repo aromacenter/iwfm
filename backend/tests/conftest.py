@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
@@ -144,3 +145,29 @@ def gen_bank_account(seed: int = 0) -> str:
     block1 = fix_block(f"{(1170002 + seed) % 10**7:07d}")
     block2 = fix_block(f"{(2345678 + seed) % 10**7:07d}")
     return block1 + block2
+
+
+@pytest.fixture()
+def calendar_safe_billing(monkeypatch):
+    """Naptár-biztos fix bérleti számlázás a tesztekben. A hónap 29–31. napján a
+    tesztben MA létrehozott szerződés (billing_day legfeljebb 28) a valós szabály
+    szerint csak a következő hónapban számlázna először („a létrehozás utáni első
+    számlázási nap”) — a teszt ilyenkor a hónap 1-jén létrehozottként kezeli, hogy
+    a mai futás esedékes legyen. 1–28-án nem csinál semmit."""
+    from datetime import date
+
+    from app.services.wfm import rental_billing as rb
+
+    if date.today().day <= 28:
+        return
+    real = rb.contract_start
+
+    def patched(c, today=None):
+        created = getattr(c, "created_at", None)
+        # csak a „mai napra” (28-ra) állított szerződéseket érinti; a szándékosan
+        # más napra tett (pl. 27.) szerződés marad „ma létrehozott” → jövő hónap
+        if created is not None and created.date() == date.today() and int(c.billing_day or 0) == 28:
+            return max(c.valid_from, date.today().replace(day=1))
+        return real(c, today)
+
+    monkeypatch.setattr(rb, "contract_start", patched)

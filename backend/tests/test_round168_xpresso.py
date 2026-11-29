@@ -45,7 +45,7 @@ async def test_swap_with_unreadable_counter_waits_for_service(client, manager):
     assert m["prev_counter"] == 1000
 
 
-async def test_fixed_rental_creates_restock_task(client, manager, no_invoice):
+async def test_fixed_rental_creates_restock_task(client, manager, no_invoice, calendar_safe_billing):
     import app.db as app_db
     from app.services.wfm.rental_billing import next_workday, run_fixed_rental_billing
     from tests.test_round102 import _mk_rental_partner  # noqa: F401

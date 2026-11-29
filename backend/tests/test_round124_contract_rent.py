@@ -24,7 +24,7 @@ async def _partner_with_machines(client, mgr, name, machines=2, fee=None):
     return partner, ids
 
 
-async def test_contract_rent_fee_billed_once_regardless_of_machines(client, manager, no_invoice):
+async def test_contract_rent_fee_billed_once_regardless_of_machines(client, manager, no_invoice, calendar_safe_billing):
     import app.db as app_db
     from app.services.wfm.rental_billing import run_fixed_rental_billing
 
@@ -69,7 +69,7 @@ async def test_contract_rent_fee_billed_once_regardless_of_machines(client, mana
     assert len(rows2) == 2 and all(r["total_net"] == 42000 for r in rows2)
 
 
-async def test_legacy_machine_fee_still_works_without_contract_fee(client, manager, no_invoice):
+async def test_legacy_machine_fee_still_works_without_contract_fee(client, manager, no_invoice, calendar_safe_billing):
     import app.db as app_db
     from app.services.wfm.rental_billing import run_fixed_rental_billing
 
@@ -97,7 +97,7 @@ async def test_contract_rent_fee_validation(client, manager):
     assert res.status_code == 422
 
 
-async def test_fee_set_later_in_month_clears_guard_and_bills(client, manager, no_invoice):
+async def test_fee_set_later_in_month_clears_guard_and_bills(client, manager, no_invoice, calendar_safe_billing):
     """72cfa180 (újranyitva, Margarets): a reggeli futás díj nélkül átugrotta a
     szerződést és havi őrt tett rá; a díj utólagos beállítása törli az őrt, és
     az elszámolás elkészül — de csak egyszer a hónapban."""

@@ -20,7 +20,7 @@ async def _contract(client, mgr, partner_id, fee, day, merge=True, **extra):
     return res.json()
 
 
-async def test_same_tax_own_contracts_billed_on_one_invoice(client, manager, no_invoice):
+async def test_same_tax_own_contracts_billed_on_one_invoice(client, manager, no_invoice, calendar_safe_billing):
     import app.db as app_db
     from app.services.wfm.rental_billing import run_fixed_rental_billing
 
@@ -67,7 +67,7 @@ async def test_same_tax_own_contracts_billed_on_one_invoice(client, manager, no_
         assert await run_fixed_rental_billing(db) == 0
 
 
-async def test_merge_off_keeps_separate_invoices(client, manager, no_invoice):
+async def test_merge_off_keeps_separate_invoices(client, manager, no_invoice, calendar_safe_billing):
     import app.db as app_db
     from app.services.wfm.rental_billing import run_fixed_rental_billing
 
