@@ -420,6 +420,19 @@ async def run_pending_notifications(db: AsyncSession) -> dict:
     if closed:
         await db.commit()
 
+    # 194. kör: műszak-emlékeztető Telegramon (kezdés/vége előtt N perccel), best-effort
+    from app.services.wfm.shift_reminders import run_shift_reminders
+
+    try:
+        shift_rem = await run_shift_reminders(db)
+        if shift_rem:
+            await db.commit()
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).warning("shift reminders failed", exc_info=True)
+        shift_rem = 0
+
     # Telegram: dolgozói összekapcsolások feldolgozása (best-effort).
     from app.services.wfm.telegram import process_updates
 
@@ -530,7 +543,7 @@ async def run_pending_notifications(db: AsyncSession) -> dict:
         stale_closed = 0
 
     row = await get_or_create_settings(db)
-    result = {"daily": False, "backup": False, "open_reminders": closed,
+    result = {"daily": False, "backup": False, "open_reminders": closed, "shift_reminders": shift_rem,
               "telegram_link": tg_linked, "calendar": cal_added, "mt_check": mt_ran,
               "stale_timers": stale_closed, "weekly": False, "reminders": 0, "learning": 0}
     recipients = _recipients(row)

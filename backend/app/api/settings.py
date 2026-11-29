@@ -2176,6 +2176,11 @@ class WorkRulesBody(BaseModel):
     clock_radius_m: int = Field(default=300, ge=50, le=5000)
     phone_clock: bool = False
     clock_sites: list[dict] | None = None
+    # 194. kör: Telegram műszak-emlékeztető
+    shift_reminders: bool = False
+    shift_reminder_minutes: int = Field(default=5, ge=1, le=120)
+    shift_reminder_start_text: str | None = Field(default=None, max_length=500)
+    shift_reminder_end_text: str | None = Field(default=None, max_length=500)
     break_minutes: int | None = Field(default=None, ge=0, le=240)
     break_per_hours: int | None = Field(default=None, ge=1, le=12)
     break_paid: bool = False
@@ -2248,6 +2253,14 @@ async def _work_rules_out(db: AsyncSession, row: WorkRulesSettings) -> dict:
         "clock_radius_m": int(row.clock_radius_m or 300),
         "phone_clock": bool(row.phone_clock),
         "clock_sites": list(row.clock_sites or []),
+        "shift_reminders": bool(row.shift_reminders),
+        "shift_reminder_minutes": int(row.shift_reminder_minutes or 5),
+        "shift_reminder_start_text": row.shift_reminder_start_text,
+        "shift_reminder_end_text": row.shift_reminder_end_text,
+        "shift_reminder_defaults": {
+            "start": __import__("app.services.wfm.shift_reminders", fromlist=["DEFAULT_START_TEXT"]).DEFAULT_START_TEXT,
+            "end": __import__("app.services.wfm.shift_reminders", fromlist=["DEFAULT_END_TEXT"]).DEFAULT_END_TEXT,
+        },
         "absence_codes": company_rules_from_row(row).absence_codes,
         "absence_codes_default": DEFAULT_ABSENCE_CODES,
         "paycodes": row.paycodes or {},
@@ -2308,6 +2321,10 @@ async def put_work_rules(
     row.clock_radius_m = body.clock_radius_m
     row.phone_clock = body.phone_clock
     row.clock_sites = await geocode_sites(normalize_sites(body.clock_sites), row.clock_sites) or None
+    row.shift_reminders = body.shift_reminders
+    row.shift_reminder_minutes = body.shift_reminder_minutes
+    row.shift_reminder_start_text = (body.shift_reminder_start_text or "").strip() or None
+    row.shift_reminder_end_text = (body.shift_reminder_end_text or "").strip() or None
     row.absence_codes = body.absence_codes
     row.paycodes = {
         str(k)[:32]: str(v).strip()[:16] for k, v in (body.paycodes or {}).items() if str(v).strip()

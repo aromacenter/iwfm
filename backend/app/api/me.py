@@ -298,6 +298,37 @@ async def clock_status(
 # engedélyezheti a telefonos blokkolást — helyadattal, riasztással.
 
 
+@router.get("/time-entries")
+async def my_time_entries(
+    date_from: date = Query(...),
+    date_to: date = Query(...),
+    db: AsyncSession = Depends(get_db),
+    emp: Employee = Depends(get_own_employee),
+):
+    """195. kör: a dolgozó SAJÁT jelenléti bejegyzései (heti timecard a Beosztásom
+    oldalon) — csak olvasás, legfeljebb 62 napos ablak."""
+    if date_to < date_from or (date_to - date_from).days > 62:
+        raise HTTPException(status_code=422, detail={"code": "timeclock.bad_range"})
+    from datetime import time as _time
+
+    rows = (
+        await db.execute(
+            select(TimeEntry).where(
+                TimeEntry.employee_id == emp.id,
+                TimeEntry.clock_in >= datetime.combine(date_from, _time.min, tzinfo=UTC),
+                TimeEntry.clock_in <= datetime.combine(date_to, _time.max, tzinfo=UTC),
+            ).order_by(TimeEntry.clock_in)
+        )
+    ).scalars().all()
+    out = []
+    for e in rows:
+        d = entry_out(e).model_dump(mode="json")
+        d.pop("in_geo", None)  # a dolgozó a saját helyadatát nem itt nézi, csak az időket
+        d.pop("out_geo", None)
+        out.append(d)
+    return out
+
+
 class PhoneClockBody(BaseModel):
     geo: GeoIn | None = None
 

@@ -223,6 +223,11 @@ export default function BeallitasokPage() {
     clock_radius_m: "300",
     phone_clock: false,
     clock_sites: [] as { name: string; address: string; lat: string; lng: string }[],
+    // 194. kör: Telegram műszak-emlékeztető
+    shift_reminders: false,
+    shift_reminder_minutes: "5",
+    shift_reminder_start_text: "",
+    shift_reminder_end_text: "",
     absence_codes: {} as Record<string, AbsenceCfg>,
     paycodes: {} as Record<string, string>,
   });
@@ -237,6 +242,8 @@ export default function BeallitasokPage() {
         default_work_start: string | null; default_work_end: string | null; kiosk_signature: boolean;
         clock_location?: "off" | "optional" | "required"; clock_radius_m?: number; phone_clock?: boolean;
         clock_sites?: { name: string; address: string; lat: number | null; lng: number | null }[];
+        shift_reminders?: boolean; shift_reminder_minutes?: number; shift_reminder_start_text?: string | null; shift_reminder_end_text?: string | null;
+        shift_reminder_defaults?: { start: string; end: string };
         paycodes: Record<string, string>; paycodes_defs: { key: string; code: string; name: string; unit: string }[];
         law: Record<string, unknown>; law_versions: string[]; law_override_count: number;
       }>("/api/settings/work-rules")
@@ -254,6 +261,10 @@ export default function BeallitasokPage() {
           clock_radius_m: String(r.clock_radius_m ?? 300),
           phone_clock: r.phone_clock ?? false,
           clock_sites: (r.clock_sites ?? []).map((s) => ({ name: s.name ?? "", address: s.address ?? "", lat: s.lat == null ? "" : String(s.lat), lng: s.lng == null ? "" : String(s.lng) })),
+          shift_reminders: r.shift_reminders ?? false,
+          shift_reminder_minutes: String(r.shift_reminder_minutes ?? 5),
+          shift_reminder_start_text: r.shift_reminder_start_text ?? "",
+          shift_reminder_end_text: r.shift_reminder_end_text ?? "",
           absence_codes: r.absence_codes,
           paycodes: r.paycodes ?? {},
         });
@@ -280,6 +291,10 @@ export default function BeallitasokPage() {
         clock_radius_m: Number(wr.clock_radius_m) || 300,
         phone_clock: wr.phone_clock,
         clock_sites: wr.clock_sites.map((s) => ({ name: s.name, address: s.address, lat: s.lat.trim() ? Number(s.lat.replace(",", ".")) : null, lng: s.lng.trim() ? Number(s.lng.replace(",", ".")) : null })),
+        shift_reminders: wr.shift_reminders,
+        shift_reminder_minutes: Number(wr.shift_reminder_minutes) || 5,
+        shift_reminder_start_text: wr.shift_reminder_start_text || null,
+        shift_reminder_end_text: wr.shift_reminder_end_text || null,
         absence_codes: wr.absence_codes,
         paycodes: wr.paycodes,
       });
@@ -2502,6 +2517,26 @@ export default function BeallitasokPage() {
                   <span className="mt-2 block text-xs text-amber-700">{t("settings.wrClockGeoLegal")}</span>
                 </div>
               )}
+              <div className="mt-3 rounded-xl border border-sky-100 bg-sky-50/40 p-3 text-sm">
+                <label className="flex items-center gap-2 font-medium">
+                  <input type="checkbox" checked={wr.shift_reminders} onChange={(e) => setWr({ ...wr, shift_reminders: e.target.checked })} className="h-4 w-4" />
+                  ⏰ {t("settings.wrShiftRemTitle")}
+                </label>
+                <span className="block text-xs text-slate-500">{t("settings.wrShiftRemHint")}</span>
+                <label className="mt-2 flex items-center gap-2 text-sm">
+                  {t("settings.wrShiftRemMinutes")}
+                  <input type="number" min={1} max={120} value={wr.shift_reminder_minutes} onChange={(e) => setWr({ ...wr, shift_reminder_minutes: e.target.value })} className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-sm" />
+                </label>
+                <label className="mt-2 block text-xs">
+                  {t("settings.wrShiftRemStart")}
+                  <textarea rows={2} value={wr.shift_reminder_start_text} placeholder={t("settings.wrShiftRemStartDefault")} onChange={(e) => setWr({ ...wr, shift_reminder_start_text: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1 text-xs" />
+                </label>
+                <label className="mt-2 block text-xs">
+                  {t("settings.wrShiftRemEnd")}
+                  <textarea rows={2} value={wr.shift_reminder_end_text} placeholder={t("settings.wrShiftRemEndDefault")} onChange={(e) => setWr({ ...wr, shift_reminder_end_text: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1 text-xs" />
+                </label>
+                <span className="mt-1 block text-[11px] text-slate-500">{t("settings.wrShiftRemVars")}</span>
+              </div>
             </div>
           </div>
 

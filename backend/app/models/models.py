@@ -3925,6 +3925,12 @@ class WorkRulesSettings(Base):
     clock_radius_m: Mapped[int] = mapped_column(Integer, nullable=False, default=300, server_default="300")
     phone_clock: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     clock_sites: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # 194. kör: Telegram műszak-emlékeztető a dolgozónak a beosztás szerinti kezdés/vége
+    # előtt N perccel (kioszkos be-/kijelentkezés); a szövegek testreszabhatók
+    shift_reminders: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    shift_reminder_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=5, server_default="5")
+    shift_reminder_start_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shift_reminder_end_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Távollét-kódok: {"annual": {"code": "SZ", "paid": true, "hours": true}, …}
     absence_codes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # 139. kör: jogcím-kódok a bérprogram CSV-hez {"worked_hours": "MUNKAORA", …}

@@ -18,6 +18,22 @@ function hhmm(t: string): string {
   return t.slice(0, 5);
 }
 
+/** 195. kör: saját heti timecard (csak olvasás) — hét hétfőtől. */
+function isoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function mondayOf(d: Date): Date {
+  const c = new Date(d);
+  c.setDate(c.getDate() - ((c.getDay() + 6) % 7));
+  c.setHours(0, 0, 0, 0);
+  return c;
+}
+function addDays(d: Date, n: number): Date {
+  const c = new Date(d);
+  c.setDate(c.getDate() + n);
+  return c;
+}
+
 export default function BeosztasomPage() {
   const [shifts, setShifts] = useState<ShiftOut[]>([]);
   const [openEntry, setOpenEntry] = useState<EntryOut | null>(null);
@@ -26,6 +42,9 @@ export default function BeosztasomPage() {
   const [clockBusy, setClockBusy] = useState<"locating" | "sending" | null>(null);
   const [clockMsg, setClockMsg] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
   const [timeOff, setTimeOff] = useState<TimeOffOut[]>([]);
+  // 195. kör: saját timecard — a hét kezdete + a hét bejegyzései (csak olvasás)
+  const [tcWeek, setTcWeek] = useState<Date>(() => mondayOf(new Date()));
+  const [tcEntries, setTcEntries] = useState<EntryOut[]>([]);
   const [profile, setProfile] = useState<{ name: string; employee_code: string | null } | null>(null);
   const [showRequest, setShowRequest] = useState(false);
   const [form, setForm] = useState({ type: "annual", start_date: "", end_date: "", reason: "", at_time: "", minutes: "" });
@@ -62,6 +81,20 @@ export default function BeosztasomPage() {
   }, []);
 
   useEffect(load, [load]);
+
+  useEffect(() => {
+    const from = isoDate(tcWeek);
+    const to = isoDate(addDays(tcWeek, 6));
+    api.get<EntryOut[]>(`/api/me/time-entries?date_from=${from}&date_to=${to}`).then(setTcEntries).catch(() => setTcEntries([]));
+  }, [tcWeek, openEntry]);
+
+  const tcDays = Array.from({ length: 7 }, (_, i) => addDays(tcWeek, i));
+  const tcByDay = tcEntries.reduce<Record<string, EntryOut[]>>((acc, e) => {
+    (acc[isoDate(new Date(e.clock_in))] ??= []).push(e);
+    return acc;
+  }, {});
+  const tcTotal = tcEntries.reduce((s, e) => s + (e.worked_minutes ?? 0), 0);
+  const hm = (iso: string) => new Date(iso).toLocaleTimeString(lang === "hu" ? "hu-HU" : "en-GB", { hour: "2-digit", minute: "2-digit" });
 
   /** 191. kör: be-/kiblokkolás telefonról (vált) — helyadattal, ha a cég kéri. */
   async function phoneClock() {
@@ -172,6 +205,41 @@ export default function BeosztasomPage() {
           ) : (
             <p className="mt-2 text-xs text-slate-400">{t("mySched.terminalHint")}</p>
           )}
+        </section>
+
+        {/* 195. kör: saját heti timecard — csak olvasás, módosítani a vezető tud a Jelenlét oldalon */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-semibold">{t("mySched.timecardTitle")}</h2>
+            <div className="flex items-center gap-1 text-sm">
+              <button type="button" onClick={() => setTcWeek(addDays(tcWeek, -7))} className="rounded-lg px-2 py-1 hover:bg-slate-100" aria-label="Előző hét">←</button>
+              <span className="font-mono text-xs text-slate-500">{isoDate(tcWeek)} – {isoDate(addDays(tcWeek, 6))}</span>
+              <button type="button" onClick={() => setTcWeek(addDays(tcWeek, 7))} className="rounded-lg px-2 py-1 hover:bg-slate-100" aria-label="Következő hét">→</button>
+            </div>
+          </div>
+          <ul className="divide-y divide-slate-100 text-sm">
+            {tcDays.map((d, i) => {
+              const key = isoDate(d);
+              const items = tcByDay[key] ?? [];
+              const mins = items.reduce((s, e) => s + (e.worked_minutes ?? 0), 0);
+              const weekend = i >= 5;
+              return (
+                <li key={key} className={`flex items-center justify-between py-1.5 ${weekend ? "text-slate-400" : ""}`}>
+                  <span className="w-24 shrink-0">{t(`mySched.dayNames.${i}`)} <span className="text-xs text-slate-400">{key.slice(5)}</span></span>
+                  <span className="flex-1 text-center text-xs">
+                    {items.length === 0 ? <span className="text-slate-300">—</span> : items.map((e) => (
+                      <span key={e.id} className="mr-2 whitespace-nowrap">{hm(e.clock_in)}–{e.clock_out ? hm(e.clock_out) : <span className="font-medium text-emerald-600">{t("mySched.tcOpen")}</span>}</span>
+                    ))}
+                  </span>
+                  <span className="w-14 shrink-0 text-right font-semibold">{mins > 0 ? `${(mins / 60).toFixed(1)} h` : ""}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="mt-2 flex items-center justify-between border-t border-slate-200 pt-2 text-sm">
+            <span className="text-xs text-slate-400">{t("mySched.tcReadOnly")}</span>
+            <span className="font-semibold">{t("mySched.tcWeekTotal", { hours: (tcTotal / 60).toFixed(1) })}</span>
+          </div>
         </section>
 
         {/* Beosztás */}
