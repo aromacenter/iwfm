@@ -429,6 +429,11 @@
     "paidAmount": "Paid",
     "paidAmountPh": "full amount",
     "paidAmountHint": "The gross amount actually paid on site. Left empty, the full amount counts as settled and no debt is recorded.",
+    "minPreview": "Minimum: {min} portions / 30 days → {due} portions for this {days}-day period; now {billed} portions",
+    "minPreviewShort": "shortfall {n} portions × {price} Ft = ~{amount} Ft added on save",
+    "minPreviewRent": "below minimum: the rental fee is charged",
+    "minPreviewOk": "minimum met",
+    "minPreviewFallback": "(no separate below-minimum price on the contract, the contract portion price applies)",
     "summaryHint": "Contract items (rent fee, minimum shortfall) are added automatically on save — the receipt shows the exact total.",
     "debtLeft": "Debt: {amount} Ft",
     "debtLeftHint": "The settlement was not paid in full — the remainder increases the partner's outstanding balance.",
@@ -3898,6 +3903,7 @@
     "substituteHint": "During your approved leave/sickness, responsible-agent notifications are routed to them automatically."
   },
   "cal": {
+    "kinds": {"ticket": "Fault report", "maintenance": "Maintenance", "order": "Partner order", "settlement_due": "Settlement due"},
     "title": "Calendar",
     "hint": "The yearly decree's moved rest days and make-up working Saturdays. The system fetches next year automatically via AI and notifies you — verify/correct here. A monthly labor-code change check also runs.",
     "builtin": "Built-in (decree-recorded) days",
@@ -5167,6 +5173,7 @@
     "hint": "Custom e-mail to one address or to every active partner with a saved e-mail. Sent through the company SMTP, one message per recipient.",
     "noSmtp": "Company e-mail (SMTP) is not configured — Settings → E-mail card. Sending is disabled until then.",
     "modeSingle": "One e-mail address",
+    "audience": {"all": "All partners and customers", "placed": "Partners only (with placed machines)", "service": "Customers only (no machines)"},
     "modePartners": "Every partner e-mail ({n})",
     "to": "Recipient",
     "toHint": "Several addresses separated by commas — each gets its own message.",

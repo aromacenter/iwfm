@@ -63,6 +63,8 @@ export default function LevelekPage() {
   const [rec, setRec] = useState<Recipients | null>(null);
   const [showList, setShowList] = useState(false);
   const [mode, setMode] = useState<"single" | "partners">("single");
+  // 199. kör: címzett-kör — mind / csak kihelyezett gépes partnerek / csak gép nélküli ügyfelek
+  const [audience, setAudience] = useState<"all" | "placed" | "service">("all");
   const [to, setTo] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -74,9 +76,9 @@ export default function LevelekPage() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
-    api.get<Recipients>("/api/mailing/recipients").then(setRec).catch(() => {});
+    api.get<Recipients>(`/api/mailing/recipients?audience=${audience}`).then(setRec).catch(() => {});
     api.get<Campaign[]>("/api/mailing/campaigns").then(setCamps).catch(() => {});
-  }, []);
+  }, [audience]);
   useEffect(load, [load]);
 
   // futó kampány: pár másodpercenként frissül a napló
@@ -143,7 +145,7 @@ export default function LevelekPage() {
     if (!(await confirm(t("mail.confirm", { n, subject })))) return;
     setBusy(true);
     try {
-      const c = await api.post<Campaign>("/api/mailing/send", { mode, to: mode === "single" ? to : null, subject, body: payloadBody(), html, attachments: payloadAttachments() });
+      const c = await api.post<Campaign>("/api/mailing/send", { mode, audience, to: mode === "single" ? to : null, subject, body: payloadBody(), html, attachments: payloadAttachments() });
       toast(c.status === "done" ? t("mail.sentNow", { n: c.sent_count }) : t("mail.queued", { n: c.recipient_count }));
       setSubject(""); setBody(""); setAttachments([]); if (editorRef.current) editorRef.current.innerHTML = ""; if (mode === "single") setTo("");
       load();
@@ -179,6 +181,13 @@ export default function LevelekPage() {
             </label>
           ) : (
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {(["all", "placed", "service"] as const).map((a) => (
+                  <button key={a} type="button" onClick={() => setAudience(a)} className={`rounded-full px-2.5 py-1 text-xs font-medium ${audience === a ? "bg-indigo-600 text-white" : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"}`}>
+                    {t(`mail.audience.${a}`)}
+                  </button>
+                ))}
+              </div>
               {t("mail.partnersInfo", { n: rec?.count ?? 0 })}
               <button type="button" onClick={() => setShowList((v) => !v)} className="ml-2 text-indigo-600 hover:underline">
                 {showList ? t("mail.hideList") : t("mail.showList")}

@@ -813,6 +813,8 @@ class SettlementContextOut(BaseModel):
     # jelzi, hogy mentés után a számla magától kiállítódik.
     auto_billing: bool = False
     invoice_norma: int | None = None  # szerződéses „lefőzhető adag a számlán” opció (b08956c7)
+    # 199. kör: minimum-előnézet (adag/kg, időszak napjai, esedékes mennyiség, különbözet ára)
+    minimum_preview: dict | None = None
 
 
 @stock_router.get("/{partner_id}/settlement-context", response_model=SettlementContextOut)
@@ -1079,6 +1081,7 @@ async def settlement_context(
         contract_product_name=contract_pname,
         auto_billing=ctx_auto_billing,
         invoice_norma=(active_contract.invoice_norma if active_contract is not None else None),
+        minimum_preview=await minimum_preview(db, partner),
     )
 
 
@@ -1514,6 +1517,67 @@ async def _machine_prev_counter(
     return int(asset.counter or 0), None
 
 
+async def _fallback_portion_price(db: AsyncSession, settlement: Settlement, assets: list) -> float | None:
+    """A minimum-különbözet ára, ha a szerződésen nincs külön ár: az elszámolás
+    gép-/termék-sorainak legmagasabb adagára, annak híján a gépeken rögzített
+    szerződéses adagár (199. kör)."""
+    rows = (
+        await db.execute(
+            select(SettlementLine.price_per_portion).where(
+                SettlementLine.settlement_id == settlement.id, SettlementLine.portions > 1, SettlementLine.price_per_portion > 0,
+            )
+        )
+    ).scalars().all()
+    prices = [float(p) for p in rows if p]
+    for a in assets:
+        cps = a.counter_prices if isinstance(a.counter_prices, list) else []
+        prices.extend(float(p) for p in cps if p)
+    return max(prices) if prices else None
+
+
+async def minimum_preview(db: AsyncSession, partner: Partner) -> dict | None:
+    """Az elszámoló-űrlap előnézete (199. kör): mennyi a minimum erre az időszakra,
+    milyen áron megy a különbözet — hogy mentés előtt látsszon, nem csak a bizonylaton."""
+    from app.services.wfm.contracts import active_contracts as _active_cs
+
+    if partner.contract_no_min_until is not None and date.today() <= partner.contract_no_min_until:
+        return None
+    assets = (await db.execute(select(Asset).where(Asset.partner_id == partner.id, Asset.status == "deployed"))).scalars().all()
+    cs = await _active_cs(db, partner.id)
+    if cs and all(bool(c.no_minimum) for c in cs):
+        return None
+    if not cs and partner.contract_no_minimum:
+        return None
+    min_portions = sum(a.contract_min_portions or 0 for a in assets)
+    below = [a.contract_below_min_price for a in assets if a.contract_below_min_price]
+    if partner.contract_min_portions is not None:
+        min_portions = partner.contract_min_portions
+    if partner.contract_below_min_price is not None:
+        below = [partner.contract_below_min_price]
+    if cs and any((c.min_portions or 0) > 0 for c in cs if not c.no_minimum):
+        min_portions = sum((c.min_portions or 0) for c in cs if not c.no_minimum)
+        below = [c.below_min_price for c in cs if c.below_min_price and not c.no_minimum]
+    kg_mode = bool(partner.contract_min_kg)
+    if not kg_mode and min_portions <= 0:
+        return None
+    prev = (
+        await db.execute(select(sa_func.max(Settlement.created_at)).where(Settlement.partner_id == partner.id))
+    ).scalar_one_or_none()
+    if prev is not None and prev.tzinfo is None:
+        prev = prev.replace(tzinfo=UTC)
+    days = 30 if prev is None else (datetime.now(UTC) - prev).days
+    days = min(max(days, 1), 90)
+    if kg_mode:
+        return {"mode": "kg", "min_kg": partner.contract_min_kg, "days": days, "due_kg": round((partner.contract_min_kg or 0) * days / 30.0, 1),
+                "below_price_kg": partner.contract_below_min_price_kg, "conditional_rent": bool(partner.contract_rent_if_below_min)}
+    fallback_cps = [float(p) for a in assets for p in (a.counter_prices if isinstance(a.counter_prices, list) else []) if p]
+    return {
+        "mode": "portions", "min_portions": min_portions, "days": days, "due_portions": round(min_portions * days / 30.0),
+        "below_price": max(below) if below else (max(fallback_cps) if fallback_cps else None),
+        "price_is_fallback": not below, "conditional_rent": bool(partner.contract_rent_if_below_min), "contracts": len(cs),
+    }
+
+
 async def apply_contract_lines(
     db: AsyncSession,
     partner: Partner,
@@ -1562,6 +1626,16 @@ async def apply_contract_lines(
     if partner.contract_below_min_price is not None:
         below_prices = [partner.contract_below_min_price]
 
+    # 199. kör (hibajegy 68f7d6b3): TÖBB párhuzamos szerződésnél az adag-minimumok
+    # összege számít (a partner-tükör csak a legkésőbb kezdődő szerződést hozta,
+    # így a másik szerződés 200 adagos minimuma elveszett)
+    from app.services.wfm.contracts import active_contracts as _active_cs
+
+    _cs = await _active_cs(db, partner.id)
+    _all_no_min = bool(_cs) and all(bool(c.no_minimum) for c in _cs)
+    if _cs and any((c.min_portions or 0) > 0 for c in _cs if not c.no_minimum):
+        min_portions = sum((c.min_portions or 0) for c in _cs if not c.no_minimum)
+        below_prices = [c.below_min_price for c in _cs if c.below_min_price and not c.no_minimum]
     # Kg-alapú minimum (csak partner-szinten) — ha él, az adag-alapút kiváltja
     kg_mode = bool(partner.contract_min_kg)
 
@@ -1570,12 +1644,19 @@ async def apply_contract_lines(
     grace = (
         partner.contract_no_min_until is not None
         and date.today() <= partner.contract_no_min_until
-    ) or bool(partner.contract_no_minimum)
+    ) or (_all_no_min if _cs else bool(partner.contract_no_minimum))
     if grace:
         min_portions = 0
         kg_mode = False
 
     conditional_rent = bool(partner.contract_rent_if_below_min)
+    # 199. kör: ha a szerződésen nincs külön „minimum alatti” adagár, a különbözet a
+    # szerződéses (ill. az elszámolásban ténylegesen alkalmazott) adagáron megy — eddig
+    # ár híján a minimum egyáltalán nem számolódott
+    if not kg_mode and min_portions > 0 and not below_prices:
+        _fb = await _fallback_portion_price(db, settlement, assets)
+        if _fb:
+            below_prices = [_fb]
     has_min = kg_mode or (min_portions > 0 and bool(below_prices))
     if rent_total <= 0 and not has_min:
         return 0.0, 0.0
@@ -1920,6 +2001,11 @@ async def create_settlement(
                 ),
                 None,
             )
+            # 199. kör (hibajegyek 0838eb7a, 39a9273f): EGY számlálós gépnél is a gépen
+            # rögzített szerződéses adagár az egységár — eddig csak a többszámlálós ág
+            # vette figyelembe, az egyszámlálós a termék-/partnerárra esett vissza
+            if cps_default is not None and cps_default > 0:
+                unit_price = float(cps_default)
             if (
                 per_counter_diffs is not None
                 and cps

@@ -54,6 +54,9 @@ class AttachmentIn(BaseModel):
 
 class SendBody(BaseModel):
     mode: str = Field(pattern="^(single|partners)$")
+    # 199. kör (hibajegy a90594fd): all = minden partner és ügyfél | placed = csak akinél
+    # kihelyezett gép van (partner) | service = csak akinél nincs (szerviz-ügyfél)
+    audience: str = Field(default="all", pattern="^(all|placed|service)$")
     to: str | None = Field(default=None, max_length=320)
     subject: str = Field(min_length=1, max_length=200)
     body: str = Field(min_length=1, max_length=200000)
@@ -121,12 +124,22 @@ class CampaignOut(BaseModel):
     finished_at: datetime | None
 
 
-async def _partner_recipients(db: AsyncSession) -> list[Recipient]:
+async def _placed_partner_ids(db: AsyncSession) -> set:
+    """Partnerek, akiknél kihelyezett gép van (a többi: szerviz-ügyfél)."""
+    from app.models import Asset
+
+    return {pid for (pid,) in (await db.execute(select(Asset.partner_id).where(Asset.status == "deployed", Asset.partner_id.is_not(None)).distinct())).all()}
+
+
+async def _partner_recipients(db: AsyncSession, audience: str = "all") -> list[Recipient]:
     """Aktív partnerek e-mail címei (egy partnernél több cím is lehet), címenként
-    egyszer — a sorrend a partner neve szerint."""
+    egyszer — a sorrend a partner neve szerint. audience: all | placed | service."""
     rows = (
         await db.execute(select(Partner).where(Partner.is_active.is_(True)).order_by(Partner.name))
     ).scalars().all()
+    if audience in ("placed", "service"):
+        placed = await _placed_partner_ids(db)
+        rows = [p for p in rows if (p.id in placed) == (audience == "placed")]
     seen: set[str] = set()
     out: list[Recipient] = []
     for p in rows:
@@ -156,8 +169,10 @@ def _out(c: MailCampaign) -> CampaignOut:
 
 
 @router.get("/recipients", response_model=RecipientsOut)
-async def recipients(db: AsyncSession = Depends(get_db), _: User = Depends(_admin)):
-    recs = await _partner_recipients(db)
+async def recipients(audience: str = "all", db: AsyncSession = Depends(get_db), _: User = Depends(_admin)):
+    if audience not in ("all", "placed", "service"):
+        raise HTTPException(status_code=422, detail={"code": "mailing.bad_audience"})
+    recs = await _partner_recipients(db, audience)
     smtp = await email_service.load_smtp_config(db)
     return RecipientsOut(count=len(recs), sample=recs[:50], smtp_ready=smtp is not None,
                          sender=smtp.from_address if smtp else None)
@@ -226,7 +241,7 @@ async def send(
             raise HTTPException(status_code=422, detail={"code": "mailing.bad_address"})
         targets = [("", a) for a in addrs]
     else:
-        targets = [(r.name, r.email) for r in await _partner_recipients(db)]
+        targets = [(r.name, r.email) for r in await _partner_recipients(db, body.audience)]
         if not targets:
             raise HTTPException(status_code=422, detail={"code": "mailing.no_recipients"})
     if len(targets) > MAX_RECIPIENTS:
@@ -242,7 +257,7 @@ async def send(
     db.add(campaign)
     await record_audit(
         db, actor=actor, action="mailing.send", entity_type="mail_campaign",
-        detail={"mode": body.mode, "recipients": len(targets), "subject": body.subject[:120]}, request=request,
+        detail={"mode": body.mode, "audience": body.audience, "recipients": len(targets), "subject": body.subject[:120]}, request=request,
     )
     await db.commit()
     await db.refresh(campaign)

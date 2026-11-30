@@ -429,6 +429,11 @@
     "paidAmount": "Fizetve",
     "paidAmountPh": "teljes összeg",
     "paidAmountHint": "A helyszínen ténylegesen fizetett bruttó összeg. Üresen hagyva a teljes összeg rendezettnek számít, tartozás nem képződik.",
+    "minPreview": "Minimum: {min} adag / 30 nap → {due} adag erre a(z) {days} napos időszakra; most {billed} adag",
+    "minPreviewShort": "hiány {n} adag × {price} Ft = ~{amount} Ft különbözet kerül rá mentéskor",
+    "minPreviewRent": "minimum alatt: a bérleti díj kerül felszámításra",
+    "minPreviewOk": "a minimum teljesül",
+    "minPreviewFallback": "(a szerződésen nincs külön minimum-alatti ár, a szerződéses adagár megy)",
     "summaryHint": "A szerződéses tételeket (bérleti díj, minimum-különbözet) a mentés automatikusan hozzászámolja — a végösszeg a bizonylaton pontos.",
     "debtLeft": "Tartozás: {amount} Ft",
     "debtLeftHint": "Az elszámoláskor nem a teljes összeg lett kifizetve — a maradék a partner nyitott egyenlegét növeli.",
@@ -3898,6 +3903,7 @@
     "substituteHint": "Jóváhagyott szabadságod/betegséged idején a felelős-képviselői értesítések automatikusan hozzá futnak be."
   },
   "cal": {
+    "kinds": {"ticket": "Hibabejelentés", "maintenance": "Karbantartás", "order": "Partner-rendelés", "settlement_due": "Esedékes elszámolás"},
     "title": "Naptár",
     "hint": "Az évente rendeletben kihirdetett áthelyezett pihenőnapok és ledolgozó szombatok. A rendszer évente automatikusan lekéri AI-val a következő évet és értesít — itt ellenőrizheted/javíthatod. Havonta automatikus Mt.-változás-ellenőrzés is fut.",
     "builtin": "Beépített (rendeletből rögzített) napok",
@@ -5167,6 +5173,7 @@
     "hint": "Egyedi e-mail egy címre vagy minden aktív partnernek, akinél e-mail cím van rögzítve. A cég SMTP-jével megy, címzettenként külön levélben.",
     "noSmtp": "Nincs beállítva a céges e-mail (SMTP) — Beállítások → E-mail kártya. Addig nem lehet küldeni.",
     "modeSingle": "Egy e-mail cím",
+    "audience": {"all": "Minden partner és ügyfél", "placed": "Csak partnerek (kihelyezett géppel)", "service": "Csak ügyfelek (gép nélkül)"},
     "modePartners": "Minden partner e-mail címére ({n})",
     "to": "Címzett",
     "toHint": "Több cím vesszővel elválasztva — mindegyik külön levelet kap.",

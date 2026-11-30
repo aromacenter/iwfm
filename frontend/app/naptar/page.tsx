@@ -55,6 +55,16 @@ const STATUS_ICON: Record<CalTask["status"], string> = {
   done: "✅",
 };
 
+/** 199. kör: nem-feladat események a naptárban (szervizjegy, karbantartás, rendelés, esedékes elszámolás). */
+interface CalEvent { id: string; kind: "ticket" | "maintenance" | "order" | "settlement_due"; date: string; title: string; subtitle: string | null; status: string; priority?: string; href: string }
+const EVENT_CHIP: Record<CalEvent["kind"], string> = {
+  ticket: "bg-rose-50 text-rose-800 border-rose-200",
+  maintenance: "bg-sky-50 text-sky-800 border-sky-200",
+  order: "bg-violet-50 text-violet-800 border-violet-200",
+  settlement_due: "bg-teal-50 text-teal-800 border-teal-200",
+};
+const EVENT_ICON: Record<CalEvent["kind"], string> = { ticket: "🛠", maintenance: "🧰", order: "📦", settlement_due: "🧾" };
+
 function iso(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -77,6 +87,7 @@ export default function NaptarPage() {
   const { can } = usePerms();
   const { toast, prompt } = useUI();
   const [tasks, setTasks] = useState<CalTask[]>([]);
+  const [events, setEvents] = useState<CalEvent[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   // Szabadszavas kereső: cím, partner, ügyfél, gép, dolgozó, munkalap-szám (21d6ddc1)
   const [q, setQ] = useState("");
@@ -131,6 +142,10 @@ export default function NaptarPage() {
         .get<CalTask[]>(`/api/tasks?date_from=${rangeFrom}&date_to=${rangeTo}`)
         .then(setTasks)
         .catch(() => {});
+      api
+        .get<{ events: CalEvent[] }>(`/api/calendar/events?date_from=${rangeFrom}&date_to=${rangeTo}`)
+        .then((r) => setEvents(r.events))
+        .catch(() => setEvents([]));
     } else if (canMine) {
       api
         .get<CalTask[]>("/api/me/tasks")
@@ -139,7 +154,6 @@ export default function NaptarPage() {
         )
         .catch(() => {});
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canAll, canMine, rangeFrom, rangeTo, reloadKey]);
 
   const filtered = useMemo(() => {
@@ -162,6 +176,26 @@ export default function NaptarPage() {
     return m;
   }, [filtered]);
 
+  const eventsByDay = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const m = new Map<string, CalEvent[]>();
+    for (const ev of events) {
+      if (needle && ![ev.title, ev.subtitle].some((v) => (v ?? "").toLowerCase().includes(needle))) continue;
+      m.set(ev.date, [...(m.get(ev.date) ?? []), ev]);
+    }
+    return m;
+  }, [events, q]);
+  const eventChip = (ev: CalEvent, compact: boolean) => (
+    <Link key={ev.id} href={ev.href} onClick={(e) => e.stopPropagation()} title={`${t(`cal.kinds.${ev.kind}`)}: ${ev.title}${ev.subtitle ? ` · ${ev.subtitle}` : ""}`}
+      className={compact ? `block truncate rounded-md border px-1 py-0.5 text-[10.5px] font-medium hover:opacity-80 ${EVENT_CHIP[ev.kind]}` : `block rounded-xl border p-2.5 text-sm hover:opacity-85 ${EVENT_CHIP[ev.kind]}`}>
+      {compact ? <>{EVENT_ICON[ev.kind]} {ev.title}</> : (
+        <>
+          <span className="font-semibold">{EVENT_ICON[ev.kind]} {ev.title}</span>
+          <span className="mt-0.5 block truncate text-xs opacity-80">{t(`cal.kinds.${ev.kind}`)}{ev.subtitle ? ` · ${ev.subtitle}` : ""}</span>
+        </>
+      )}
+    </Link>
+  );
   const taskHref = canAll ? "/feladatok" : "/feladataim";
   const locale = lang === "en" ? "en-GB" : "hu-HU";
 
@@ -299,7 +333,10 @@ export default function NaptarPage() {
             const isToday = key === todayIso;
             const inMonth = d.getMonth() === monthStart.getMonth();
             const dayTasks = byDay.get(key) ?? [];
+            const dayEvents = eventsByDay.get(key) ?? [];
             const shown = dayTasks.slice(0, 2);
+            const shownEvents = dayEvents.slice(0, Math.max(0, 3 - shown.length));
+            const hidden = dayTasks.length - shown.length + dayEvents.length - shownEvents.length;
             return (
               <div
                 key={key}
@@ -321,8 +358,9 @@ export default function NaptarPage() {
                       <>{task.reschedule_request_note ? "🙋 " : ""}{STATUS_ICON[task.status]} {task.title}{task.visit_window ? ` ⏰${task.visit_window}` : ""}</>,
                     ),
                   )}
-                  {dayTasks.length > 2 && (
-                    <p className="px-1 text-[10px] text-slate-400">{t("cal.more", { n: dayTasks.length - 2 })}</p>
+                  {shownEvents.map((ev) => eventChip(ev, true))}
+                  {hidden > 0 && (
+                    <p className="px-1 text-[10px] text-slate-400">{t("cal.more", { n: hidden })}</p>
                   )}
                 </div>
               </div>
@@ -494,7 +532,10 @@ export default function NaptarPage() {
                 {t("common.close")}
               </button>
             </div>
-            {(byDay.get(openDay) ?? []).length === 0 ? (
+            {(eventsByDay.get(openDay) ?? []).length > 0 && (
+              <div className="mb-3 space-y-2">{(eventsByDay.get(openDay) ?? []).map((ev) => eventChip(ev, false))}</div>
+            )}
+            {(byDay.get(openDay) ?? []).length === 0 && (eventsByDay.get(openDay) ?? []).length > 0 ? null : (byDay.get(openDay) ?? []).length === 0 ? (
               <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-400">
                 {t("cal.dayEmpty")}
               </p>

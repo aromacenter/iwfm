@@ -200,6 +200,10 @@ interface SettlementContext {
   contract_product_name: string | null;
   auto_billing: boolean; // a szerződés szerint mentés után azonnal számláz
   invoice_norma?: number | null; // szerződéses „lefőzhető adag a számlán” opció
+  minimum_preview?: {
+    mode: "portions" | "kg"; days: number; min_portions?: number; due_portions?: number; below_price?: number | null;
+    price_is_fallback?: boolean; conditional_rent?: boolean; contracts?: number; min_kg?: number; due_kg?: number; below_price_kg?: number | null;
+  } | null;
 }
 
 interface MachineInput {
@@ -773,7 +777,9 @@ export default function ElszamolasPage() {
         : null;
       const hasCounterPrices =
         m.counter_count > 1 && (m.counter_prices?.some((p) => p != null) ?? false);
-      let price = manual !== "" ? Number(manual) : autoPrice;
+      // 199. kör: egy-számlálós gépnél is a gép szerződéses adagára az alap (a szerver
+      // ugyanígy számol) — csak annak híján a készlet-sor / termék ára
+      let price = manual !== "" ? Number(manual) : (contractDefault ?? autoPrice);
       let amount = 0;
       if (filled) {
         if (manual !== "") amount = billed * Number(manual);
@@ -2825,6 +2831,21 @@ export default function ElszamolasPage() {
                   {busy ? t("common.saving") : t("cons.createSettlement")}
                 </button>
               </div>
+              {ctx?.minimum_preview && ctx.minimum_preview.mode === "portions" && (() => {
+                const mp = ctx.minimum_preview;
+                const billedTotal = Object.values(machinePreview.billedByProduct).reduce((a, b) => a + b, 0);
+                const shortfall = Math.max((mp.due_portions ?? 0) - billedTotal, 0);
+                const est = mp.below_price != null ? Math.round(shortfall * mp.below_price) : null;
+                return (
+                  <p className={`rounded-lg px-2 py-1 text-xs ${shortfall > 0 ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
+                    📏 {t("cons.minPreview", { min: mp.min_portions ?? 0, days: mp.days, due: mp.due_portions ?? 0, billed: Math.round(billedTotal) })}
+                    {shortfall > 0
+                      ? ` — ${mp.conditional_rent ? t("cons.minPreviewRent") : t("cons.minPreviewShort", { n: Math.round(shortfall), price: mp.below_price ?? "?", amount: est != null ? est.toLocaleString("hu-HU") : "?" })}`
+                      : ` — ${t("cons.minPreviewOk")}`}
+                    {mp.price_is_fallback && shortfall > 0 ? ` ${t("cons.minPreviewFallback")}` : ""}
+                  </p>
+                );
+              })()}
               <p className="text-xs text-slate-400">{t("cons.summaryHint")}</p>
             </div>
           )}

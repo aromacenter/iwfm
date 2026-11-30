@@ -39,6 +39,20 @@ async def active_contract(
     return None
 
 
+async def active_contracts(db: AsyncSession, partner_id, on: date | None = None) -> list[PartnerContract]:
+    """MINDEN, a megadott napon érvényes szerződés (199. kör: egy partnernek több
+    párhuzamos szerződése is lehet — pl. két kávéra —, az adag-minimumok összeadódnak)."""
+    on = on or date.today()
+    rows = (
+        await db.execute(
+            select(PartnerContract)
+            .where(PartnerContract.partner_id == partner_id, PartnerContract.valid_from <= on)
+            .order_by(PartnerContract.valid_from.desc())
+        )
+    ).scalars().all()
+    return [c for c in rows if c.valid_to is None or c.valid_to >= on]
+
+
 async def apply_active_contract(db: AsyncSession, partner: Partner) -> None:
     """A partner tükör-mezőinek frissítése az aktív szerződésből (vagy
     nullázása, ha nincs). NEM commitol — a hívó tranzakciójában fut."""
