@@ -130,7 +130,10 @@ async def test_task_carry_over_moves_open_tasks_to_next_working_day(client, mana
     assert t1["due_date"] == "2026-11-10" and t1["carry_over_count"] == 2 and t1["original_due_date"] == "2026-11-05"
 
     # vezérlőpult: személyenkénti kimutatás
-    stats = (await client.get("/api/dashboard/carry-over", headers=mgr)).json()
+    # a „friss” ablak a VALÓS mai naphoz mér (a teszt dátumai rögzítettek, 2026-11) →
+    # az ablakot a teszt-dátumokig nyújtjuk, különben naptár-függő a bukás
+    window = max(30, (date.today() - date(2026, 10, 30)).days + 1)
+    stats = (await client.get(f"/api/dashboard/carry-over?days={window}", headers=mgr)).json()
     row = next(r for r in stats["employees"] if r["employee_id"] == str(emp.id))
     assert row["open_carried"] == 2 and row["carried_recent"] == 2 and row["oldest_original"] == "2026-10-30"
     assert stats["open_total"] == 2
