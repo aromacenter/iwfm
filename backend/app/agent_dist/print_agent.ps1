@@ -1,4 +1,4 @@
-# Iwfm nyomtato-ugynok v3 - Godex cimkenyomtatas + irodai PDF-nyomtatas
+# Iwfm nyomtato-ugynok v4 - Godex cimkenyomtatas (szoveges + bitkepes EZPL) + irodai PDF-nyomtatas
 #
 # v3: PEHELYSULYU mukodes - a gep teljesitmenyet nem befolyasolja:
 #  - LONG-POLL: a szerver tartja a kerest max 25 mp-ig es azonnal valaszol,
@@ -23,7 +23,7 @@
 $ErrorActionPreference = "Stop"
 # ONFRISSITES: a szerver ennel nagyobb verziot hirdetve uj szkriptet ad,
 # az ugynok leallitja magat, az orszem pedig az ujjal inditja ujra.
-$script:AGENT_VERSION = 3
+$script:AGENT_VERSION = 4
 # Windows PowerShell 5.1 alapbol regi TLS-t hasznal - a szerverhez TLS 1.2 kell
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -175,6 +175,12 @@ function Check-SelfUpdate {
 }
 
 function Send-ToPrinter([string]$payload) {
+    Send-BytesToPrinter ([System.Text.Encoding]::ASCII.GetBytes($payload))
+}
+
+# v4: nyers bajtok a nyomtatonak - a 70x40-es gepcimke bitkepe (EZPL Q minta-parancs,
+# ekezetes TTF-szoveg) base64-ben erkezik a szerverrol (kind = ezpl_b64)
+function Send-BytesToPrinter([byte[]]$bytes) {
     $client = New-Object System.Net.Sockets.TcpClient
     $async = $client.BeginConnect($cfg.printer_ip, $port, $null, $null)
     if (-not $async.AsyncWaitHandle.WaitOne(5000)) {
@@ -184,7 +190,6 @@ function Send-ToPrinter([string]$payload) {
     $client.EndConnect($async)
     try {
         $stream = $client.GetStream()
-        $bytes = [System.Text.Encoding]::ASCII.GetBytes($payload)
         $stream.Write($bytes, 0, $bytes.Length)
         $stream.Flush()
         Start-Sleep -Milliseconds 500
@@ -207,6 +212,8 @@ while ($true) {
             try {
                 if ($job.kind -eq "pdf") {
                     Print-Pdf $job.payload $job.label
+                } elseif ($job.kind -eq "ezpl_b64") {
+                    Send-BytesToPrinter ([Convert]::FromBase64String($job.payload))
                 } else {
                     Send-ToPrinter $job.payload
                 }

@@ -46,7 +46,7 @@ def test_label_phone_replaces_serial():
     ezpl = build_qr_labels_ezpl([item]).decode("ascii")
     assert "Tel: +3617004042" in ezpl and "Gy.sz" not in ezpl
     # 200. kör: a 70×40 elrendezésben „Ugyelet:” előtaggal
-    big = build_qr_labels_ezpl([{**item, "size": "70x40"}]).decode("ascii")
+    big = build_qr_labels_ezpl([{**item, "size": "70x40"}], binary=False).decode("ascii")
     assert "Ugyelet: +3617004042" in big and "Gy.sz" not in big
     ezpx = build_qr_label_ezpx(item).decode("utf-8")
     assert "<Data>+36 1 700 4042</Data>" in ezpx and "SN-123" not in ezpx

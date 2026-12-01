@@ -14,6 +14,7 @@ időt, ebből látszik a felületen, hogy az ügynök online-e.
 from __future__ import annotations
 
 import secrets
+import base64
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -97,12 +98,17 @@ async def enqueue_labels(
         raise HTTPException(status_code=404, detail={"code": "asset.not_found"})
 
     items = await _label_items(db, assets)
+    # 200. kör: a 70×40 címke bitképként (ékezetek, pontos elrendezés) csak a v4+
+    # ügynöknek megy — a régebbi ügynök ASCII-ként küldené, ezért annak szöveges EZPL.
+    st = await _get_or_create_settings(db)
+    binary = (st.agent_version or 0) >= 4 and any(i.get("size", "70x40") != "51x25" for i in items)
     first = str(assets[0].barcode or "")
     label = f"QR-címke ×{len(items)}" + (f" ({first}…)" if len(items) > 1 else f" ({first})")
     job = PrintJob(
-        kind="qr_label",
+        kind="ezpl_b64" if binary else "qr_label",
         label=label,
-        payload=build_qr_labels_ezpl(items).decode("ascii"),
+        payload=(base64.b64encode(build_qr_labels_ezpl(items, binary=True)).decode("ascii") if binary
+                 else build_qr_labels_ezpl(items, binary=False).decode("ascii")),
         created_by=actor.id,
     )
     db.add(job)

@@ -20,7 +20,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
-from app.services.wfm.worksheet_pdf import FONT, FONT_BOLD
+from app.services.wfm.worksheet_pdf import _FONT_CANDIDATES, FONT, FONT_BOLD
 
 LABEL_W = 105 * mm
 LABEL_H = 74.25 * mm
@@ -245,7 +245,106 @@ def _ezpl_70x40(item: dict) -> list[str]:
     return out
 
 
-def build_qr_labels_ezpl(items: list[dict]) -> bytes:
+DPI_DOTS_PER_MM = 8  # Godex 203 dpi
+LABEL_70_PX = (70 * DPI_DOTS_PER_MM, 40 * DPI_DOTS_PER_MM)  # 560 × 320 dot
+
+
+def _ttf_paths() -> tuple[str | None, str | None]:
+    from pathlib import Path as _P
+
+    for regular, bold in _FONT_CANDIDATES:
+        if _P(regular).exists() and _P(bold).exists():
+            return regular, bold
+    return None, None
+
+
+def render_label_70x40_image(item: dict):
+    """A 70×40 mm-es „Kártya” címke 1 bites képe (560×320 dot, Pillow), TTF fonttal —
+    ékezetek, félkövér, fekete tulajdon-sáv fehér betűvel. Ugyanaz az elrendezés, mint
+    a PDF-változaté (mm × 8)."""
+    import segno
+    from PIL import Image, ImageDraw, ImageFont
+
+    W, H = LABEL_70_PX
+    img = Image.new("L", (W, H), 255)
+    d = ImageDraw.Draw(img)
+    reg_path, bold_path = _ttf_paths()
+
+    def font(bold: bool, px: int):
+        path = bold_path if bold else reg_path
+        if path:
+            return ImageFont.truetype(path, px)
+        return ImageFont.load_default(size=px)
+
+    def fit(text: str, bold: bool, px: int, max_w: int, min_px: int):
+        f = font(bold, px)
+        while px > min_px and d.textlength(text, font=f) > max_w:
+            px -= 1
+            f = font(bold, px)
+        return f
+
+    def mm_(v: float) -> int:
+        return round(v * DPI_DOTS_PER_MM)
+
+    # külső kerekített keret
+    d.rounded_rectangle((mm_(1.2), mm_(1.2), W - mm_(1.2), H - mm_(1.2)), radius=mm_(3), outline=0, width=5)
+    text_w = mm_(38)
+    name = str(item.get("name") or "")
+    d.text((mm_(4), mm_(9.8)), name, font=fit(name, True, 42, text_w, 18), fill=0, anchor="ls")
+    fb, fr = font(True, 31), font(False, 31)
+    d.text((mm_(4), mm_(16.6)), "Kód", font=fb, fill=0, anchor="ls")
+    d.text((mm_(4) + d.textlength("Kód ", font=fb), mm_(16.6)), str(item.get("barcode") or "—"), font=fr, fill=0, anchor="ls")
+    if item.get("phone"):
+        lab, val = "Ügyelet", str(item["phone"])
+    elif item.get("serial_number"):
+        lab, val = "Gy.sz.", str(item["serial_number"])
+    else:
+        lab = val = ""
+    if lab:
+        f = fit(f"{lab} {val}", False, 27, text_w, 16)
+        fbl = font(True, f.size)
+        d.text((mm_(4), mm_(22.8)), lab, font=fbl, fill=0, anchor="ls")
+        d.text((mm_(4) + d.textlength(lab + " ", font=fbl), mm_(22.8)), val, font=f, fill=0, anchor="ls")
+    # QR jobbra fent, 22,5 mm-es mezőben
+    qr = segno.make(str(item["url"]), error="m")
+    matrix = [list(r) for r in qr.matrix]
+    n = len(matrix)
+    box = mm_(22.5)
+    scale = max(1, box // (n + 2))
+    qx = mm_(43.5) + (box - n * scale) // 2
+    qy = mm_(2.8) + (box - n * scale) // 2
+    for r, row in enumerate(matrix):
+        for c_, v in enumerate(row):
+            if v:
+                d.rectangle((qx + c_ * scale, qy + r * scale, qx + (c_ + 1) * scale - 1, qy + (r + 1) * scale - 1), fill=0)
+    owner = not item.get("customer_owned") and not item.get("rented")
+    cta_top = 26.2 if owner else 29.6
+    d.rounded_rectangle((mm_(4), mm_(cta_top), mm_(66), mm_(cta_top + 6.2)), radius=mm_(1.6), outline=0, width=4)
+    d.text((W // 2, mm_(cta_top + 4.5)), CTA_TEXT, font=fit(CTA_TEXT, True, 30, mm_(58), 16), fill=0, anchor="ms")
+    if owner:
+        d.rounded_rectangle((mm_(4), mm_(33), mm_(66), mm_(38.8)), radius=mm_(2.9), fill=0)
+        d.text((W // 2, mm_(37.1)), OWNER_TEXT_CAPS, font=fit(OWNER_TEXT_CAPS, True, 27, mm_(54), 16), fill=255, anchor="ms")
+    return img.point(lambda p: 255 if p > 128 else 0, mode="1")
+
+
+def _ezpl_70x40_bitmap(item: dict) -> bytes:
+    """70×40 mm címke EZPL-ben, a teljes képet a Q minta-paranccsal küldve
+    (Qx,y,szélesség bájtban,magasság; 1 bit = 1 dot, 1 = fekete). Nyers bináris —
+    az ügynök v4 base64-ből bájtként továbbítja a nyomtatónak."""
+    from PIL import ImageOps
+
+    img = render_label_70x40_image(item)
+    W, H = img.size
+    data = ImageOps.invert(img.convert("L")).convert("1").tobytes()  # 1 = fekete
+    assert len(data) == (W // 8) * H
+    head = "\n".join([
+        "^Q40,3", "^W70", "^H8", "^P1", "^S3", "^AT", "^C1", "^R0", "~Q+0", "^O0", "^D0", "^E12", "~R255", "^L",
+        f"Q0,{H},{W // 8},{H}", "",
+    ]).encode("ascii")
+    return head + data + b"\nE\n"
+
+
+def build_qr_labels_ezpl(items: list[dict], *, binary: bool = True) -> bytes:
     """Godex EZPL parancsfájl (.ezp). 200. kör: a tételek `size` mezője szerint 70×40
     („Kártya”, alap) vagy a régi 51×25 VOID elrendezés.
 
@@ -261,9 +360,13 @@ def build_qr_labels_ezpl(items: list[dict]) -> bytes:
     MAX_CHARS = 18  # ennyi AB-karakter fér el a szövegoszlopban
 
     out: list[str] = []
+    bitmaps: list[bytes] = []
     for item in items:
         if item.get("size", "70x40") != "51x25":
-            out += _ezpl_70x40(item)
+            if binary:
+                bitmaps.append(_ezpl_70x40_bitmap(item))
+            else:
+                out += _ezpl_70x40(item)
             continue
         url = str(item["url"])
         name = _ascii(str(item.get("name") or ""))[:MAX_CHARS]
@@ -304,7 +407,8 @@ def build_qr_labels_ezpl(items: list[dict]) -> bytes:
             out.append(f"AB,{TEXT_X},{y},1,1,0,0,{text}")
             y += 30
         out.append("E")
-    return ("\n".join(out) + "\n").encode("ascii", errors="replace")
+    text = ("\n".join(out) + "\n").encode("ascii", errors="replace") if out else b""
+    return b"".join(bitmaps) + text
 
 
 # GoLabel (.ezpx) sablon — a felhasználó saját "gyáriszám-void" címkéjéből
