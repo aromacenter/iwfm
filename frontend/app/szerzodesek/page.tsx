@@ -260,7 +260,7 @@ export default function SzerzodesekPage() {
               <thead>
                 <tr className="text-left text-xs uppercase text-slate-500">
                   <th className="border-b border-slate-200 px-4 py-3">{t("cons.partner")}</th>
-                  <th className="border-b border-slate-200 px-4 py-3">{t("pinfo.machines")}</th>
+                  <th className="border-b border-slate-200 px-4 py-3">{t("partnerInfo.machines")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -296,7 +296,7 @@ export default function SzerzodesekPage() {
                   <th className="border-b border-slate-200 px-4 py-3">{t("cons.partner")}</th>
                   <th className="border-b border-slate-200 px-4 py-3">{t("contracts.validity")}</th>
                   <th className="border-b border-slate-200 px-4 py-3">{t("contracts.termsCol")}</th>
-                  <th className="border-b border-slate-200 px-4 py-3">{t("pinfo.machines")}</th>
+                  <th className="border-b border-slate-200 px-4 py-3">{t("partnerInfo.machines")}</th>
                 </tr>
               </thead>
               <tbody>
