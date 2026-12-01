@@ -1771,6 +1771,23 @@ async def _get_settlement_or_404(db: AsyncSession, settlement_id: str) -> Settle
     return s
 
 
+@settlements_router.post("/preview")
+async def preview_settlement(
+    body: SettlementCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_perm("settlements")),
+):
+    """201. kör (hibajegy 7b19413a): a PONTOS végösszeg a rögzítés ELŐTT.
+
+    Ugyanaz a számítás fut, mint a mentésnél — gép-sorok, leltár, átadott áru,
+    nyitott szállítólevelek, szerződéses tételek (bérleti díj, minimum-
+    különbözet), késedelmi felár, kerekítés, tartozás-görgetés —, csak a végén
+    nem mentünk, hanem visszagörgetjük. Így az űrlapon látott szám és a
+    bizonylat soha nem térhet el."""
+    return await _create_settlement_impl(body, request, db, actor, dry_run=True)
+
+
 @settlements_router.post("", response_model=SettlementOut, status_code=201)
 async def create_settlement(
     body: SettlementCreate,
@@ -1781,6 +1798,18 @@ async def create_settlement(
     """Elszámolás rögzítése: a fizikai leltár alapján kiszámolja a fogyást
     (adag) és az összeget (adag × ár/adag), levonja a partner készletéből.
     A számlázás külön lépés (POST /{id}/invoice)."""
+    return await _create_settlement_impl(body, request, db, actor)
+
+
+async def _create_settlement_impl(
+    body: SettlementCreate,
+    request: Request,
+    db: AsyncSession,
+    actor: User,
+    *,
+    dry_run: bool = False,
+):
+    """A rögzítés és a pontos előnézet közös törzse (dry_run → visszagörgetés)."""
     if body.payment_method not in PAYMENT_METHODS:
         raise HTTPException(status_code=422, detail={"code": "settlement.bad_payment"})
     # Kedvezményes (ÁFA/számla nélküli) elszámolás KIZÁRÓLAG készpénzben mehet.
@@ -2551,6 +2580,39 @@ async def create_settlement(
     # Tartozás-görgetés: nyitott egyenleg pillanatképe + a fizetett összeg.
     settlement.debt_before = await _partner_debt(db, partner.id, exclude_id=settlement.id)
     settlement.paid_amount = body.paid_amount
+
+    if dry_run:
+        # Pontos előnézet: minden kiszámolva, semmi sem marad meg (sem sor, sem
+        # számláló-frissítés, sem készlet-levonás, sem napló).
+        await db.flush()
+        rows = (
+            await db.execute(
+                select(SettlementLine).where(SettlementLine.settlement_id == settlement.id)
+            )
+        ).scalars().all()
+        lines_out = [
+            {
+                "product_name": r.product_name,
+                "portions": r.portions,
+                "price_per_portion": r.price_per_portion,
+                "vat_percent": r.vat_percent,
+                "amount_net": _money(r.amount_net),
+                "amount_gross": _money(r.amount_net * (1 + (r.vat_percent or 0) / 100)),
+                "is_contract": r.product_id is None,
+            }
+            for r in rows
+        ]
+        preview_out = {
+            "total_net": settlement.total_net,
+            "total_gross": settlement.total_gross,
+            "rounding_adjust": settlement.rounding_adjust,
+            "late_fee_pct": settlement.late_fee_pct,
+            "debt_before": _money(settlement.debt_before or 0),
+            "payable": _money(settlement.total_gross + (settlement.debt_before or 0)),
+            "lines": lines_out,
+        }
+        await db.rollback()
+        return preview_out
 
     await record_audit(
         db, actor=actor, action="settlement.create", entity_type="settlement",

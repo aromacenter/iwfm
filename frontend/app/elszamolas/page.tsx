@@ -212,6 +212,24 @@ interface MachineInput {
   service: string;
 }
 
+type ExactPreview = {
+  total_net: number;
+  total_gross: number;
+  rounding_adjust: number | null;
+  late_fee_pct: number | null;
+  debt_before: number;
+  payable: number;
+  lines: {
+    product_name: string;
+    portions: number;
+    price_per_portion: number;
+    vat_percent: number;
+    amount_net: number;
+    amount_gross: number;
+    is_contract: boolean;
+  }[];
+};
+
 interface MachinePayload {
   asset_id: string;
   new_counter: number;
@@ -298,6 +316,8 @@ export default function ElszamolasPage() {
   // Készlethiány kg-árának felülírása termékenként (üres = beszerzési ár /
   // adagár kg-egyenértéke).
   const [kgPrices, setKgPrices] = useState<Record<string, string>>({});
+  const [exact, setExact] = useState<(ExactPreview & { key: string }) | null>(null);
+  const [exactState, setExactState] = useState<"idle" | "loading" | "ok" | "error">("idle");
   const [paidAmount, setPaidAmount] = useState("");
   // Készlet-sor nélküli partnernél is elszámolható: kézzel felvett termék-sorok
   const [extraProducts, setExtraProducts] = useState<string[]>([]);
@@ -989,6 +1009,44 @@ export default function ElszamolasPage() {
   );
   const totalPayable = grossEstimate + Math.round(ctx?.debt ?? 0);
 
+  // 201. kör (hibajegy 7b19413a): PONTOS végösszeg a rögzítés előtt — a szerver
+  // ugyanazzal a kóddal számol, mint mentéskor (szerződéses tételek, felár,
+  // kerekítés, tartozás), csak visszagörgeti. Az űrlap minden változására
+  // újraszámol (rövid késleltetéssel), a becslés csak tartalék.
+  const previewBuild = partnerId ? buildSettlementPayload() : null;
+  const previewKey = previewBuild && !previewBuild.belowPrev && previewBuild.hasContent
+    ? JSON.stringify(previewBuild.payload)
+    : "";
+  useEffect(() => {
+    if (!previewKey) {
+      setExact(null);
+      setExactState("idle");
+      return;
+    }
+    let cancelled = false;
+    setExactState("loading");
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.post<ExactPreview>("/api/settlements/preview", JSON.parse(previewKey));
+        if (!cancelled) {
+          setExact({ ...res, key: previewKey });
+          setExactState("ok");
+        }
+      } catch {
+        if (!cancelled) {
+          setExact(null);
+          setExactState("error");
+        }
+      }
+    }, 500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [previewKey]);
+  const exactReady = exact != null && exact.key === previewKey && exactState === "ok";
+  const exactPayable = exactReady ? Math.round(exact!.payable) : null;
+
   // Partnerenkénti minimum készlet (riasztási küszöb) beállítása egy termékre.
   async function setStockMin(s: Stock) {
     const answer = await prompt(
@@ -1196,8 +1254,8 @@ export default function ElszamolasPage() {
     }
   }
 
-  async function createSettlement() {
-    if (!partnerId) return;
+  // A mentés és a pontos előnézet KÖZÖS payloadja — így a kettő nem térhet el.
+  function buildSettlementPayload() {
     // Csak a KÁVÉT leltározzuk — a nem kávé termékek nem kerülnek leltár-sorba
     // (azok szállítólevélen vagy azonnali átadásként számolódnak el).
     const lines = stockRows
@@ -1214,10 +1272,7 @@ export default function ElszamolasPage() {
         pooled: pooled.mode && s.product_id === pooled.primary,
       }));
     // Gép-sorok: csak a kitöltött (új számlálós) gépek kerülnek be
-    if (machinePreview.rows.some((r) => r.belowPrev)) {
-      toast(t("cons.machineBelowPrev"), "error");
-      return;
-    }
+    const belowPrev = machinePreview.rows.some((r) => r.belowPrev);
     const machines: MachinePayload[] = machinePreview.rows
       .filter((r) => r.filled)
       .map((r) => ({
@@ -1250,7 +1305,6 @@ export default function ElszamolasPage() {
           price,
         };
       });
-    if (lines.length === 0 && machines.length === 0 && handoverList.length === 0) return;
     const paid = paidAmount.trim() === "" ? null : Number(paidAmount);
     const payload = {
       partner_id: partnerId,
@@ -1265,6 +1319,23 @@ export default function ElszamolasPage() {
       late_fee_waived: lateFeeWaived,
       invoice_emails: invoiceEmailsValue.trim() || null,
     };
+    return {
+      payload,
+      belowPrev,
+      hasContent: lines.length > 0 || machines.length > 0 || handoverList.length > 0,
+    };
+  }
+
+  async function createSettlement() {
+    if (!partnerId) return;
+    const built = buildSettlementPayload();
+    if (built.belowPrev) {
+      toast(t("cons.machineBelowPrev"), "error");
+      return;
+    }
+    if (!built.hasContent) return;
+    const { payload } = built;
+    const paid = payload.paid_amount;
     setBusy(true);
     try {
       const res = await api.post<Settlement & { debt_before?: number; paid_amount?: number | null }>(
@@ -1279,7 +1350,7 @@ export default function ElszamolasPage() {
       }
       const wantGls = shipGls;
       // Utánvétnél a címkére a ténylegesen beszedendő összeg megy utánvétként.
-      const codAmount = payment === "cod" ? (paid ?? totalPayable) : 0;
+      const codAmount = payment === "cod" ? (paid ?? exactPayable ?? totalPayable) : 0;
       setNote("");
       setPaidAmount("");
       setDueDays("");
@@ -1311,9 +1382,9 @@ export default function ElszamolasPage() {
           partner_name: partners.find((p) => p.id === partnerId)?.name ?? "?",
           payment_method: payment,
           no_vat: noVat,
-          lines,
-          machines,
-          handovers: handoverList,
+          lines: payload.lines,
+          machines: payload.machines,
+          handovers: payload.handovers,
           paid_amount: paid,
           note: note || null,
           queued_at: new Date().toISOString(),
@@ -2729,8 +2800,13 @@ export default function ElszamolasPage() {
                   </span>
                 )}
                 <span className="text-slate-600">
-                  {t("cons.totalPayable")}:{" "}
-                  <span className="text-base font-bold text-indigo-700">{ft(totalPayable)}</span>
+                  {exactReady ? t("cons.totalPayableExact") : t("cons.totalPayableEst")}:{" "}
+                  <span className={`text-base font-bold ${exactReady ? "text-emerald-700" : "text-indigo-700"}`}>
+                    {ft(exactPayable ?? totalPayable)}
+                  </span>
+                  {exactState === "loading" && (
+                    <span className="ml-1 text-xs text-slate-400">{t("cons.exactCalc")}</span>
+                  )}
                 </span>
                 <label className="flex items-center gap-1.5 text-slate-600">
                   {t("cons.paidAmount")}:
@@ -2846,7 +2922,20 @@ export default function ElszamolasPage() {
                   </p>
                 );
               })()}
-              <p className="text-xs text-slate-400">{t("cons.summaryHint")}</p>
+              {exactReady && (() => {
+                const contract = exact!.lines.filter((l) => l.is_contract);
+                return (
+                  <p className="rounded-lg bg-emerald-50 px-2 py-1 text-xs text-emerald-900">
+                    ✅ {t("cons.exactTitle", { gross: ft(Math.round(exact!.total_gross)) })}
+                    {contract.length > 0
+                      ? ` — ${t("cons.exactLines")}: ${contract.map((l) => `${l.product_name} ${ft(Math.round(l.amount_gross))}`).join(" · ")}`
+                      : ` — ${t("cons.exactNoLines")}`}
+                    {exact!.late_fee_pct ? ` · ${t("cons.exactLateFee", { pct: exact!.late_fee_pct })}` : ""}
+                    {exact!.debt_before > 0.5 ? ` · ${t("cons.debt")}: ${ft(Math.round(exact!.debt_before))}` : ""}
+                  </p>
+                );
+              })()}
+              <p className="text-xs text-slate-400">{exactReady ? t("cons.summaryHintExact") : t("cons.summaryHint")}</p>
             </div>
           )}
         </div>
