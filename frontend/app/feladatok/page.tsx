@@ -731,8 +731,10 @@ export default function FeladatokPage() {
           )
           .map((task) => (
           <div key={task.id} id={`task-${task.id}`} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="min-w-0 flex-1">
+            {/* Infó-oszlop legalább ~28 rem széles; a gombsor tördelődik, és ha nem fér
+                mellé, teljes szélességben a kártya aljára kerül (nem lebeg középen). */}
+            <div className="flex flex-wrap items-start gap-3">
+              <div className="min-w-0 flex-1 basis-[28rem]">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold">{task.title}</span>
                   {task.rework && (
@@ -878,7 +880,7 @@ export default function FeladatokPage() {
                   </div>
                 )}
               </div>
-              <div className="flex gap-2">
+              <div className="flex max-w-full flex-wrap items-center gap-2">
                 {task.worksheet_serial && (
                   <>
                     <button
