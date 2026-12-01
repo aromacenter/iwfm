@@ -177,6 +177,21 @@ def _draw_label_70x40(c: pdf_canvas.Canvas, item: dict) -> None:
         c.setFillColorRGB(0, 0, 0)
 
 
+def _draw_label_70x40_scaled(c: pdf_canvas.Canvas, item: dict, x: float, y: float, cell_w: float, cell_h: float) -> None:
+    """A 70×40 „Kártya” egy nagyobb cellába (A4-ív) illesztve: egyenletes nagyítás, középre."""
+    k = min((cell_w - 8 * mm) / LABEL_70_W, (cell_h - 8 * mm) / LABEL_70_H)
+    off_x = x + (cell_w - LABEL_70_W * k) / 2
+    off_y = y + (cell_h - LABEL_70_H * k) / 2
+    c.saveState()
+    c.setStrokeColorRGB(0.8, 0.8, 0.8)
+    c.setLineWidth(0.3)
+    c.rect(x, y, cell_w, cell_h, stroke=1, fill=0)  # vágóvonal
+    c.translate(off_x, off_y)
+    c.scale(k, k)
+    _draw_label_70x40(c, item)
+    c.restoreState()
+
+
 def build_qr_labels_small_pdf(items: list[dict]) -> bytes:
     """Címkenyomtatós címkék — címkénként egy PDF-oldal. A méret a tételek `size`
     mezőjéből jön (Beállítások): 70x40 (alap, „Kártya”) vagy 51x25 (régi VOID)."""
@@ -337,11 +352,14 @@ def _ezpl_70x40_bitmap(item: dict) -> bytes:
     W, H = img.size
     data = ImageOps.invert(img.convert("L")).convert("1").tobytes()  # 1 = fekete
     assert len(data) == (W // 8) * H
-    head = "\n".join([
+    # A Godex Windows-driver / GoLabel formátuma (hardveren igazolt, bp730i projekt):
+    # parancsok CRLF-fel, a Q sor „Q0,0,bájt/sor,sor” + CR, utána a nyers sorok
+    # felülről lefelé, végül CRLF + E. (x,y = 0,0 — a teljes címke képe; y=320-nal
+    # a kép a címkén kívülre került, üres nyomat jött ki.)
+    head = "\r\n".join([
         "^Q40,3", "^W70", "^H8", "^P1", "^S3", "^AT", "^C1", "^R0", "~Q+0", "^O0", "^D0", "^E12", "~R255", "^L",
-        f"Q0,{H},{W // 8},{H}", "",
-    ]).encode("ascii")
-    return head + data + b"\nE\n"
+    ]).encode("ascii") + b"\r\n" + f"Q0,0,{W // 8},{H}\r".encode("ascii")
+    return head + data + b"\r\nE\r\n"
 
 
 def build_qr_labels_ezpl(items: list[dict], *, binary: bool = True) -> bytes:
@@ -588,7 +606,12 @@ def build_qr_labels_pdf(items: list[dict]) -> bytes:
         row = slot // COLS
         x = col * LABEL_W
         y = height - (row + 1) * LABEL_H
-        _draw_label(c, item, x, y)
+        if item.get("size", "70x40") != "51x25":
+            # 200. kör: az A4-ív cellájába is az új „Kártya” címke kerül, arányosan
+            # nagyítva (70×40 → kb. 97×55 mm), középre; a vágóvonal a cella széle.
+            _draw_label_70x40_scaled(c, item, x, y, LABEL_W, LABEL_H)
+        else:
+            _draw_label(c, item, x, y)
 
     c.showPage()
     c.save()

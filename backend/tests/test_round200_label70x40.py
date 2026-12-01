@@ -39,11 +39,12 @@ def test_ezpl_70x40_bitmap():
     assert px[280, 290] == 0  # tulajdon-sáv: fekete
     assert px[280, 12] == 0  # a felső keretvonal (1,2 mm-nél, 5 dot vastag)
     raw = build_qr_labels_ezpl([_item(), _item(customer_owned=True)])
-    assert raw.count(b"\n^L\nQ0,320,70,320\n") == 2
-    head, _, rest = raw.partition(b"Q0,320,70,320\n")
-    assert b"^Q40,3" in head and b"^W70" in head
-    assert rest[70 * 320: 70 * 320 + 3] == b"\nE\n"
-    assert len(raw) == 2 * (len(head) + len(b"Q0,320,70,320\n") + 70 * 320 + 3)
+    # a driver formátuma: CRLF parancsok, „Q0,0,70,320” + CR, nyers sorok, CRLF + E
+    assert raw.count(b"\r\n^L\r\nQ0,0,70,320\r") == 2
+    head, _, rest = raw.partition(b"Q0,0,70,320\r")
+    assert b"^Q40,3\r\n^W70\r\n" in head
+    assert rest[70 * 320: 70 * 320 + 5] == b"\r\nE\r\n"
+    assert len(raw) == 2 * (len(head) + len(b"Q0,0,70,320\r") + 70 * 320 + 5)
     # vegyes lista: a bitképek elöl, a régi 51×25 szöveges EZPL a végén
     mixed = build_qr_labels_ezpl([_item(), _item(size="51x25")])
     assert mixed.endswith(b"E\n") and b"^Q25,3" in mixed and mixed.startswith(b"^Q40,3")
@@ -71,7 +72,7 @@ async def test_print_queue_binary_for_agent_v4(client, admin, manager):
     job = jobs[-1]
     assert job["kind"] == "ezpl_b64"
     raw = base64.b64decode(job["payload"])
-    assert raw.startswith(b"^Q40,3") and b"Q0,320,70,320\n" in raw and raw.endswith(b"\nE\n")
+    assert raw.startswith(b"^Q40,3") and b"Q0,0,70,320\r" in raw and raw.endswith(b"\r\nE\r\n")
 
 
 def test_pdf_70x40_and_51x25():
