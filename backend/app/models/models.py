@@ -898,6 +898,8 @@ class WorksheetSettings(Base):
     # és a Godex-címke ügyeleti száma a gyári szám helyett (c066dc6d)
     pickup_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     label_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # 200. kör: a gépcímke mérete a címkenyomtatón — 70x40 (új, „Kártya”) | 51x25 (régi VOID)
+    label_size: Mapped[str] = mapped_column(String(8), nullable=False, default="70x40", server_default="70x40")
     # 157. kör (ef1cea75): fizetési útmutató minden számla megjegyzésének elejére
     # (üres = beépített szöveg; „-” = kikapcsolva)
     invoice_payment_note: Mapped[str | None] = mapped_column(Text, nullable=True)

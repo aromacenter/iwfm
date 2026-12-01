@@ -45,7 +45,7 @@ async def test_print_queue_flow(client, admin, manager):
     assert res.status_code == 200, res.text
     jobs = res.json()["jobs"]
     assert [j["id"] for j in jobs] == [job["id"]]
-    assert "^Q25,3" in jobs[0]["payload"]  # 51×25 mm-es EZPL
+    assert "^Q40,3" in jobs[0]["payload"]  # 70×40 mm-es EZPL (200. kör, alapméret)
     assert "^L" in jobs[0]["payload"]
 
     # a lekérés után a felületen "ügynök online"
@@ -113,11 +113,10 @@ async def test_customer_owned_label_has_no_owner_text(client, admin, manager):
     by_label = {j["label"]: j["payload"] for j in jobs}
     own_payload = next(p for lbl, p in by_label.items() if "PRN-OWN" in lbl)
     cust_payload = next(p for lbl, p in by_label.items() if "PRN-CUST" in lbl)
-    assert "tulajdona" in own_payload
-    assert "tulajdona" not in cust_payload
-    # minden szövegsor a gépnév betűjével (AB-font, 1×) megy ki
-    assert ",1,1,0,0,Kod:" in cust_payload
-    assert "\nAA," not in cust_payload
+    # 200. kör: alapból a 70×40 „Kártya” elrendezés megy a sorba
+    assert "TULAJDONA" in own_payload and "^Q40,3" in own_payload
+    assert "TULAJDONA" not in cust_payload
+    assert "Kod: PRN-CUST" in cust_payload and "Olvassa be a QR-t" in cust_payload
 
 
 async def test_pdf_print_jobs_and_qr_lookup(client, admin, manager):

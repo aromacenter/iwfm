@@ -42,9 +42,12 @@ def test_timesheet_uses_fixed_hours_for_monthly_wage():
 def test_label_phone_replaces_serial():
     from app.services.wfm.qr_label import build_qr_label_ezpx, build_qr_labels_ezpl
 
-    item = {"url": "https://x/s/abc", "name": "Jura X8", "barcode": "GEP-1", "serial_number": "SN-123", "phone": "+36 1 700 4042"}
+    item = {"url": "https://x/s/abc", "name": "Jura X8", "barcode": "GEP-1", "serial_number": "SN-123", "phone": "+36 1 700 4042", "size": "51x25"}
     ezpl = build_qr_labels_ezpl([item]).decode("ascii")
     assert "Tel: +3617004042" in ezpl and "Gy.sz" not in ezpl
+    # 200. kör: a 70×40 elrendezésben „Ugyelet:” előtaggal
+    big = build_qr_labels_ezpl([{**item, "size": "70x40"}]).decode("ascii")
+    assert "Ugyelet: +3617004042" in big and "Gy.sz" not in big
     ezpx = build_qr_label_ezpx(item).decode("utf-8")
     assert "<Data>+36 1 700 4042</Data>" in ezpx and "SN-123" not in ezpx
     # telefonszám nélkül marad a gyári szám

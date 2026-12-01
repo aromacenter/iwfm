@@ -28,6 +28,11 @@ COLS = 2
 ROWS = 4
 
 OWNER_TEXT = "X-Presso Coffee Kft tulajdona"
+# 200. kör: 70×40 mm „Kártya” elrendezés — a felhívás hangsúlyos, a tulajdon-felirat sávban
+OWNER_TEXT_CAPS = "X-PRESSO COFFEE KFT. TULAJDONA"
+CTA_TEXT = "Hibabejelentés, rendelés? Olvassa be a QR-t"
+LABEL_70_W = 70 * mm
+LABEL_70_H = 40 * mm
 
 
 def _draw_qr(c: pdf_canvas.Canvas, url: str, x: float, y: float, size: float) -> None:
@@ -115,15 +120,78 @@ def _draw_small_label(c: pdf_canvas.Canvas, item: dict) -> None:
     c.setFillColorRGB(0, 0, 0)
 
 
+def _fit_font(c: pdf_canvas.Canvas, text: str, font: str, size: float, max_w: float, min_size: float = 5.0) -> float:
+    """A betűméret csökkentése, amíg a szöveg belefér (nem tördelünk)."""
+    while size > min_size and c.stringWidth(text, font, size) > max_w:
+        size -= 0.5
+    return size
+
+
+def _draw_label_70x40(c: pdf_canvas.Canvas, item: dict) -> None:
+    """70 × 40 mm „Kártya”: gépnév nagyban, kód, ügyelet; QR jobbra fent; teljes szélességű
+    keretes felhívás; alul fekete tulajdon-sáv fehér betűvel (ügyfél gépénél elmarad)."""
+    W, H = LABEL_70_W, LABEL_70_H
+    def y_(top_mm: float) -> float:  # felülről mért mm → reportlab y
+        return H - top_mm * mm
+    c.setFillColorRGB(0, 0, 0)
+    c.setStrokeColorRGB(0, 0, 0)
+    c.setLineWidth(0.7 * mm * 0.5)
+    c.roundRect(1.2 * mm, 1.2 * mm, W - 2.4 * mm, H - 2.4 * mm, 3 * mm, stroke=1, fill=0)
+    text_w = 38 * mm  # a QR 43,5 mm-nél kezdődik
+    name = str(item.get("name") or "")
+    size = _fit_font(c, name, FONT_BOLD, 15, text_w, 6.5)
+    c.setFont(FONT_BOLD, size)
+    c.drawString(4 * mm, y_(9.8), name)
+    c.setFont(FONT_BOLD, 11)
+    c.drawString(4 * mm, y_(16.6), "Kód")
+    c.setFont(FONT, 11)
+    c.drawString(4 * mm + c.stringWidth("Kód ", FONT_BOLD, 11), y_(16.6), str(item.get("barcode") or "—"))
+    if item.get("phone"):
+        lab, val = "Ügyelet", str(item["phone"])
+    elif item.get("serial_number"):
+        lab, val = "Gy.sz.", str(item["serial_number"])
+    else:
+        lab, val = "", ""
+    if lab:
+        size = _fit_font(c, f"{lab} {val}", FONT, 9.5, text_w, 6)
+        c.setFont(FONT_BOLD, size)
+        c.drawString(4 * mm, y_(22.8), lab)
+        c.setFont(FONT, size)
+        c.drawString(4 * mm + c.stringWidth(lab + " ", FONT_BOLD, size), y_(22.8), val)
+    qr = 22.5 * mm
+    _draw_qr(c, item["url"], 43.5 * mm, y_(2.8 + 22.5), qr)
+    owner = not item.get("customer_owned") and not item.get("rented")
+    cta_top = 26.2 if owner else 29.6
+    c.setLineWidth(0.6 * mm * 0.5)
+    c.roundRect(4 * mm, y_(cta_top + 6.2), 62 * mm, 6.2 * mm, 1.6 * mm, stroke=1, fill=0)
+    size = _fit_font(c, CTA_TEXT, FONT_BOLD, 10.5, 58 * mm, 6)
+    c.setFont(FONT_BOLD, size)
+    c.drawCentredString(W / 2, y_(cta_top + 4.5), CTA_TEXT)
+    if owner:
+        c.setFillColorRGB(0, 0, 0)
+        c.roundRect(4 * mm, y_(38.8), 62 * mm, 5.8 * mm, 2.9 * mm, stroke=0, fill=1)
+        size = _fit_font(c, OWNER_TEXT_CAPS, FONT_BOLD, 9.5, 54 * mm, 6)
+        c.setFillColorRGB(1, 1, 1)
+        c.setFont(FONT_BOLD, size)
+        c.drawCentredString(W / 2, y_(37.1), OWNER_TEXT_CAPS)
+        c.setFillColorRGB(0, 0, 0)
+
+
 def build_qr_labels_small_pdf(items: list[dict]) -> bytes:
-    """51 × 25 mm-es címkék — címkénként egy PDF-oldal (címkenyomtatóhoz)."""
+    """Címkenyomtatós címkék — címkénként egy PDF-oldal. A méret a tételek `size`
+    mezőjéből jön (Beállítások): 70x40 (alap, „Kártya”) vagy 51x25 (régi VOID)."""
+    big = (items[0].get("size") if items else None) != "51x25"
+    page = (LABEL_70_W, LABEL_70_H) if big else (SMALL_W, SMALL_H)
     buf = io.BytesIO()
-    c = pdf_canvas.Canvas(buf, pagesize=(SMALL_W, SMALL_H))
+    c = pdf_canvas.Canvas(buf, pagesize=page)
     for index, item in enumerate(items):
         if index > 0:
             c.showPage()
-            c.setPageSize((SMALL_W, SMALL_H))
-        _draw_small_label(c, item)
+            c.setPageSize(page)
+        if big:
+            _draw_label_70x40(c, item)
+        else:
+            _draw_small_label(c, item)
     c.showPage()
     c.save()
     return buf.getvalue()
@@ -138,8 +206,50 @@ def _ascii(s: str) -> str:
     )
 
 
+def _ezpl_70x40(item: dict) -> list[str]:
+    """70×40 mm „Kártya” (203 dpi: 560×320 dot). A fekete tulajdon-sáv a nyers EZPL-ben
+    vastag keretes dobozként megy (a beépített fontnak nincs inverz módja); a PDF-
+    és GoLabel-változatban fekete sáv fehér betűvel. Minden szöveg egy sorban."""
+    url = str(item["url"])
+    name = _ascii(str(item.get("name") or ""))
+    barcode = str(item.get("barcode") or "")
+    phone = _ascii(str(item.get("phone") or "")).replace(" ", "")
+    serial = _ascii(str(item.get("serial_number") or ""))
+    owner = not item.get("customer_owned") and not item.get("rented")
+    cta = _ascii(CTA_TEXT)
+    out = [
+        "^Q40,3", "^W70", "^H8", "^P1", "^S3", "^AT", "^C1", "^R0", "~Q+0", "^O0", "^D0", "^E12", "~R255", "^L",
+        "R8,8,552,312,4,4",  # külső keret
+    ]
+    # gépnév: minél rövidebb, annál nagyobb betű — mindig egy sorban (a QR x=348-nál kezdődik)
+    if len(name) <= 15:
+        out.append(f"AD,28,26,1,2,0,0,{name}")
+    elif len(name) <= 20:
+        out.append(f"AC,28,30,1,2,0,0,{name}")
+    else:
+        out.append(f"AB,28,34,1,2,0,0,{name[:26]}")
+    out += [
+        f"AC,28,108,1,1,0,0,Kod: {barcode}",
+    ]
+    if phone:
+        out.append(f"AB,28,156,1,1,0,0,Ugyelet: {phone}"[:60])
+    elif serial:
+        out.append(f"AB,28,156,1,1,0,0,Gy.sz: {serial}"[:60])
+    # QR jobbra fent (mul 6 ≈ 22 mm egy rövid URL-nél)
+    out += [f"W352,24,5,2,M,8,6,{len(url)},0", url]
+    cta_y = 208 if owner else 236
+    out += [f"R32,{cta_y},528,{cta_y + 48},3,3", f"AA,52,{cta_y + 12},1,2,0,0,{cta}"]
+    if owner:
+        out += ["R32,262,528,308,6,6", f"AB,86,272,1,2,0,0,{OWNER_TEXT_CAPS}"]
+    out.append("E")
+    return out
+
+
 def build_qr_labels_ezpl(items: list[dict]) -> bytes:
-    """Godex EZPL parancsfájl (.ezp) az 51×25 mm-es VOID címkéhez — a GoLabel
+    """Godex EZPL parancsfájl (.ezp). 200. kör: a tételek `size` mezője szerint 70×40
+    („Kártya”, alap) vagy a régi 51×25 VOID elrendezés.
+
+    Régi (51×25) leírás: a GoLabel
     megnyitja és a nyomtatóra tölti, vagy raw-nyomtatással közvetlenül
     kiküldhető. 203 dpi (8 dot/mm): 51 mm = 408 dot, 25 mm = 200 dot.
     QR: W parancs (x,y,mode,type,ec,mask,mul,len,rotate + adatsor).
@@ -152,6 +262,9 @@ def build_qr_labels_ezpl(items: list[dict]) -> bytes:
 
     out: list[str] = []
     for item in items:
+        if item.get("size", "70x40") != "51x25":
+            out += _ezpl_70x40(item)
+            continue
         url = str(item["url"])
         name = _ascii(str(item.get("name") or ""))[:MAX_CHARS]
         barcode = str(item.get("barcode") or "")

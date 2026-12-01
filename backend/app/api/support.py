@@ -95,6 +95,7 @@ async def _label_items(db: AsyncSession, assets: list[Asset]) -> list[dict]:
         await db.execute(select(WorksheetSettings).where(WorksheetSettings.id == 1))
     ).scalar_one_or_none()
     label_phone = ((ws_row.label_phone if ws_row else None) or "").strip() or None
+    label_size = (ws_row.label_size if ws_row else None) or "70x40"  # 200. kör
     items = []
     for a in assets:
         if not a.qr_token:
@@ -106,6 +107,7 @@ async def _label_items(db: AsyncSession, assets: list[Asset]) -> list[dict]:
                 "barcode": a.barcode,
                 "serial_number": a.serial_number,
                 "phone": label_phone,
+                "size": label_size,
                 "partner_name": partner_names.get(a.partner_id) if a.partner_id else None,
                 # Ügyfél behozott gépe: a címkére NEM kerül tulajdon-felirat
                 "customer_owned": a.customer_owned,

@@ -337,6 +337,7 @@ class WorksheetSettingsBody(BaseModel):
     # 155. kör: elkészült-gép értesítő telefonszáma; Godex-címke ügyeleti száma
     pickup_phone: str | None = Field(default=None, max_length=32)
     label_phone: str | None = Field(default=None, max_length=32)
+    label_size: str = Field(default="70x40", pattern="^(51x25|70x40)$")  # 200. kör
     # 157. kör: fizetési útmutató a számlák megjegyzésének elejére („-” = ki)
     invoice_payment_note: str | None = Field(default=None, max_length=1000)
     accent_color: str = Field(default="#1e40af")
@@ -382,6 +383,7 @@ class WorksheetSettingsOut(BaseModel):
     survey_fee_default: float
     pickup_phone: str | None
     label_phone: str | None
+    label_size: str = "70x40"
     invoice_payment_note: str | None
     invoice_payment_note_default: str
     accent_color: str
@@ -433,6 +435,7 @@ def _worksheet_out(row: WorksheetSettings) -> WorksheetSettingsOut:
         survey_fee_default=DEFAULT_SURVEY_FEE,
         pickup_phone=row.pickup_phone,
         label_phone=row.label_phone,
+        label_size=row.label_size or "70x40",
         invoice_payment_note=row.invoice_payment_note,
         invoice_payment_note_default=DEFAULT_PAYMENT_NOTE,
         accent_color=row.accent_color,
@@ -604,6 +607,7 @@ async def update_worksheet_settings(
     row.sla_resolve_hours = body.sla_resolve_hours
     row.pickup_phone = (body.pickup_phone or "").strip() or None
     row.label_phone = (body.label_phone or "").strip() or None
+    row.label_size = body.label_size
     row.invoice_payment_note = (body.invoice_payment_note or "").strip() or None
     row.accent_color = body.accent_color
     row.show_materials = body.show_materials

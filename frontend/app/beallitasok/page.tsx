@@ -54,6 +54,7 @@ interface WorksheetSettings {
   sla_resolve_hours?: number | null;
   pickup_phone: string | null;
   label_phone: string | null;
+  label_size?: "51x25" | "70x40";
   accent_color: string;
   show_materials: boolean;
   show_hours: boolean;
@@ -709,6 +710,7 @@ export default function BeallitasokPage() {
     sla_resolve_hours: "",
     pickup_phone: "",
     label_phone: "",
+    label_size: "70x40" as "51x25" | "70x40",
     invoice_payment_note: "",
     accent_color: "#1e40af",
     show_materials: true,
@@ -846,6 +848,7 @@ export default function BeallitasokPage() {
           sla_resolve_hours: s.sla_resolve_hours != null ? String(s.sla_resolve_hours) : "",
           pickup_phone: s.pickup_phone ?? "",
           label_phone: s.label_phone ?? "",
+          label_size: s.label_size ?? "70x40",
           invoice_payment_note: s.invoice_payment_note ?? "",
           accent_color: s.accent_color,
           show_materials: s.show_materials,
@@ -1396,6 +1399,7 @@ export default function BeallitasokPage() {
         sla_resolve_hours: ws.sla_resolve_hours ? Number(ws.sla_resolve_hours) : null,
         pickup_phone: ws.pickup_phone || null,
         label_phone: ws.label_phone || null,
+        label_size: ws.label_size,
         invoice_payment_note: ws.invoice_payment_note || null,
         accent_color: ws.accent_color,
         show_materials: ws.show_materials,
@@ -1574,6 +1578,14 @@ export default function BeallitasokPage() {
           <label className="block text-sm">
             {t("settings.wsLabelPhone")}
             <input value={ws.label_phone} onChange={(e) => setWs({ ...ws, label_phone: e.target.value })} placeholder="+36 1 700 4042" className={inputCls} />
+            <label className="mt-2 block text-sm">
+              {t("settings.labelSize")}
+              <select value={ws.label_size} onChange={(e) => setWs({ ...ws, label_size: e.target.value as "51x25" | "70x40" })} className={inputCls}>
+                <option value="70x40">{t("settings.labelSize70")}</option>
+                <option value="51x25">{t("settings.labelSize51")}</option>
+              </select>
+              <span className="mt-0.5 block text-xs text-slate-500">{t("settings.labelSizeHint")}</span>
+            </label>
             <span className="mt-0.5 block text-xs text-slate-400">{t("settings.wsLabelPhoneHint")}</span>
           </label>
           <label className="block text-sm">
