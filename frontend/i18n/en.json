@@ -3883,10 +3883,10 @@
   },
   "partnerInfo": {
     "health": "Partner health",
-    "healthTrend": "consumption",
-    "healthPay": "payment",
+    "healthTrend": "consumption trend",
+    "healthPay": "payment discipline",
     "healthService": "service",
-    "healthVisit": "visits",
+    "healthVisit": "visit frequency",
     "master": "Master data",
     "machines": "Deployed machines",
     "openTickets": "Open tickets",

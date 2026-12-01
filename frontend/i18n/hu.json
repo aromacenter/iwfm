@@ -3883,10 +3883,10 @@
   },
   "partnerInfo": {
     "health": "Partner-egészség",
-    "healthTrend": "fogyás",
-    "healthPay": "fizetés",
+    "healthTrend": "fogyás-trend",
+    "healthPay": "fizetési fegyelem",
     "healthService": "szerviz",
-    "healthVisit": "látogatás",
+    "healthVisit": "látogatás-gyakoriság",
     "master": "Törzsadatok",
     "machines": "Kihelyezett gépek",
     "openTickets": "Nyitott hibajegyek",

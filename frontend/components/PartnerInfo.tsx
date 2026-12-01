@@ -116,9 +116,9 @@ export default function PartnerInfo({
             {data?.health && (
               <div className={`mt-1 inline-flex flex-col rounded-lg px-2 py-1 text-xs ${data.health.level === "good" ? "bg-emerald-50 text-emerald-800" : data.health.level === "watch" ? "bg-amber-50 text-amber-800" : "bg-rose-50 text-rose-800"}`}>
                 <span className="font-semibold">
-                  {data.health.level === "good" ? "💚" : data.health.level === "watch" ? "🟡" : "🔴"} {t("pinfo.health")}: {data.health.score}/100
+                  {data.health.level === "good" ? "💚" : data.health.level === "watch" ? "🟡" : "🔴"} {t("partnerInfo.health")}: {data.health.score}/100
                   <span className="ml-2 font-normal opacity-80">
-                    {t("pinfo.healthTrend")} {data.health.components.trend} · {t("pinfo.healthPay")} {data.health.components.payment} · {t("pinfo.healthService")} {data.health.components.service} · {t("pinfo.healthVisit")} {data.health.components.visit}
+                    {t("partnerInfo.healthTrend")} {data.health.components.trend} · {t("partnerInfo.healthPay")} {data.health.components.payment} · {t("partnerInfo.healthService")} {data.health.components.service} · {t("partnerInfo.healthVisit")} {data.health.components.visit}
                   </span>
                 </span>
                 {data.health.reasons.length > 0 && (
@@ -143,11 +143,11 @@ export default function PartnerInfo({
               </div>
               <div className="rounded-xl border border-slate-200 p-3 text-center">
                 <div className="text-lg font-bold">{data.machines.length}</div>
-                <div className="text-xs text-slate-500">{t("pinfo.machines")}</div>
+                <div className="text-xs text-slate-500">{t("partnerInfo.machines")}</div>
               </div>
               <div className="rounded-xl border border-slate-200 p-3 text-center">
                 <div className="text-lg font-bold">{data.open_tickets}</div>
-                <div className="text-xs text-slate-500">{t("pinfo.openTickets")}</div>
+                <div className="text-xs text-slate-500">{t("partnerInfo.openTickets")}</div>
               </div>
             </div>
 
@@ -158,7 +158,7 @@ export default function PartnerInfo({
             )}
 
             <div className="space-y-1 rounded-xl border border-slate-200 p-3">
-              <p className="mb-1 text-xs font-semibold uppercase text-slate-400">{t("pinfo.master")}</p>
+              <p className="mb-1 text-xs font-semibold uppercase text-slate-400">{t("partnerInfo.master")}</p>
               {row(t("partners.taxNumber"), p.tax_number)}
               {row(t("partners.contactName"), p.contact_name)}
               {row(t("partners.contactEmail"), p.contact_email)}
@@ -205,13 +205,13 @@ export default function PartnerInfo({
 
             {data.machines.length > 0 && (
               <div className="rounded-xl border border-slate-200 p-3">
-                <p className="mb-2 text-xs font-semibold uppercase text-slate-400">{t("pinfo.machines")}</p>
+                <p className="mb-2 text-xs font-semibold uppercase text-slate-400">{t("partnerInfo.machines")}</p>
                 <div className="space-y-0.5 text-sm">
                   {data.machines.map((m) => (
                     <div key={m.id} className="flex flex-wrap gap-2">
                       <span className="font-mono text-xs text-slate-400">{m.barcode}</span>
                       <span>{m.name}</span>
-                      {m.counter != null && <span className="text-slate-500">({t("pinfo.counter")}: {m.counter.toLocaleString("hu-HU")})</span>}
+                      {m.counter != null && <span className="text-slate-500">({t("partnerInfo.counter")}: {m.counter.toLocaleString("hu-HU")})</span>}
                       {m.customer_owned && <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800">{t("inv.customerOwnedShort")}</span>}
                     </div>
                   ))}
@@ -221,7 +221,7 @@ export default function PartnerInfo({
 
             {data.stock.length > 0 && (
               <div className="rounded-xl border border-slate-200 p-3">
-                <p className="mb-2 text-xs font-semibold uppercase text-slate-400">{t("pinfo.stock")}</p>
+                <p className="mb-2 text-xs font-semibold uppercase text-slate-400">{t("partnerInfo.stock")}</p>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                   {data.stock.map((s, i) => (
                     <span key={i}>{s.product_name}: <b>{s.quantity} {s.unit}</b></span>
@@ -232,14 +232,14 @@ export default function PartnerInfo({
 
             {data.recent_settlements.length > 0 && (
               <div className="rounded-xl border border-slate-200 p-3">
-                <p className="mb-2 text-xs font-semibold uppercase text-slate-400">{t("pinfo.recentSettlements")}</p>
+                <p className="mb-2 text-xs font-semibold uppercase text-slate-400">{t("partnerInfo.recentSettlements")}</p>
                 <div className="space-y-0.5 text-sm">
                   {data.recent_settlements.map((s) => (
                     <div key={s.id} className="flex flex-wrap gap-2">
                       <span className="text-slate-500">{dt(s.created_at)}</span>
                       <span className="font-medium">{ft(s.total_gross)}</span>
                       <span className="text-xs text-slate-400">{t(`cons.payments.${s.payment_method}`)}</span>
-                      {s.invoiced && <span className="rounded bg-emerald-100 px-1.5 text-xs text-emerald-800">{t("pinfo.invoiced")}</span>}
+                      {s.invoiced && <span className="rounded bg-emerald-100 px-1.5 text-xs text-emerald-800">{t("partnerInfo.invoiced")}</span>}
                     </div>
                   ))}
                 </div>
@@ -247,7 +247,7 @@ export default function PartnerInfo({
             )}
             {(data.repairs ?? []).length > 0 && (
               <div className="rounded-xl border border-slate-200 p-3">
-                <p className="mb-2 text-xs font-semibold uppercase text-slate-400">{t("pinfo.repairs")}</p>
+                <p className="mb-2 text-xs font-semibold uppercase text-slate-400">{t("partnerInfo.repairs")}</p>
                 <div className="space-y-0.5 text-sm">
                   {data.repairs.map((r) => (
                     <div key={r.task_id} className="flex flex-wrap items-center gap-2">
@@ -261,11 +261,11 @@ export default function PartnerInfo({
                       <span className="min-w-0 flex-1 truncate">{r.title}</span>
                       {r.external && <span className="rounded bg-orange-100 px-1.5 text-xs text-orange-700">KSZ</span>}
                       {r.handed_over ? (
-                        <span className="rounded bg-emerald-100 px-1.5 text-xs text-emerald-800">{t("pinfo.repairDone")}</span>
+                        <span className="rounded bg-emerald-100 px-1.5 text-xs text-emerald-800">{t("partnerInfo.repairDone")}</span>
                       ) : r.picked_up ? (
-                        <span className="rounded bg-sky-100 px-1.5 text-xs text-sky-800">{t("pinfo.repairPicked")}</span>
+                        <span className="rounded bg-sky-100 px-1.5 text-xs text-sky-800">{t("partnerInfo.repairPicked")}</span>
                       ) : (
-                        <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800">{t("pinfo.repairOpen")}</span>
+                        <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800">{t("partnerInfo.repairOpen")}</span>
                       )}
                     </div>
                   ))}
