@@ -853,6 +853,28 @@ class AISettings(Base):
     )
 
 
+class MachineLabelTemplate(Base):
+    """202. kör: gépcímke-sablon (szerkeszthető elrendezés). A beépítettek
+    (builtin_key: card | band | header) átírhatók és visszaállíthatók; a „card”
+    elrendezése zárt, csak a szövegei módosíthatók. Egy sablon aktív."""
+
+    __tablename__ = "machine_label_templates"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    builtin_key: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    layout: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+
 class WorksheetSettings(Base):
     """Munkalap-PDF testreszabás — egyetlen sor (id=1). Céglogo, fejléc/lábléc,
     akcentusszín és mező-kapcsolók a kiállított munkalap kinézetéhez."""

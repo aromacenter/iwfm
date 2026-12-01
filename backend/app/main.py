@@ -38,6 +38,7 @@ from app.api import (
     tools,
     user_requests,
     learning,
+    label_templates as label_templates_api,
     print_jobs as print_jobs_api,
     quotes as quotes_api,
     service,
@@ -273,6 +274,9 @@ def create_app() -> FastAPI:
         dependencies=[Depends(_mod("portal"))],
     )
     app.include_router(support.labels_router, prefix="/api/assets", tags=["support"])
+    app.include_router(
+        label_templates_api.router, prefix="/api/label-templates", tags=["print"],
+    )
     app.include_router(
         print_jobs_api.router, prefix="/api/print-jobs", tags=["print"],
         dependencies=[Depends(_mod("labels"))],

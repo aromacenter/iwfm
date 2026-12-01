@@ -127,9 +127,28 @@ def _fit_font(c: pdf_canvas.Canvas, text: str, font: str, size: float, max_w: fl
     return size
 
 
+def _item_layout(item: dict) -> dict | None:
+    """202. kör: a tétel elrendezése (aktív sablon) — nélküle a beépített „Kártya”."""
+    return item.get("layout")
+
+
+def _item_size_mm(item: dict) -> tuple[int, int]:
+    from app.services.wfm.label_layout import layout_size_mm
+
+    return layout_size_mm(_item_layout(item))
+
+
 def _draw_label_70x40(c: pdf_canvas.Canvas, item: dict) -> None:
-    """70 × 40 mm „Kártya”: gépnév nagyban, kód, ügyelet; QR jobbra fent; teljes szélességű
-    keretes felhívás; alul fekete tulajdon-sáv fehér betűvel (ügyfél gépénél elmarad)."""
+    """Címkenyomtatós címke a tétel elrendezéséből (202. kör: szerkeszthető sablon;
+    alapból a 70 × 40 mm „Kártya”: gépnév nagyban, kód, ügyelet; QR jobbra fent;
+    keretes felhívás; alul fekete tulajdon-sáv — ügyfél gépénél elmarad)."""
+    from app.services.wfm.label_layout import render_layout_pdf
+
+    render_layout_pdf(c, _item_layout(item), item)
+
+
+def _draw_label_70x40_legacy(c: pdf_canvas.Canvas, item: dict) -> None:
+    """A 200. kör fix „Kártya” rajzolása (referencia; a sablonos változat ugyanezt adja)."""
     W, H = LABEL_70_W, LABEL_70_H
     def y_(top_mm: float) -> float:  # felülről mért mm → reportlab y
         return H - top_mm * mm
@@ -179,9 +198,11 @@ def _draw_label_70x40(c: pdf_canvas.Canvas, item: dict) -> None:
 
 def _draw_label_70x40_scaled(c: pdf_canvas.Canvas, item: dict, x: float, y: float, cell_w: float, cell_h: float) -> None:
     """A 70×40 „Kártya” egy nagyobb cellába (A4-ív) illesztve: egyenletes nagyítás, középre."""
-    k = min((cell_w - 8 * mm) / LABEL_70_W, (cell_h - 8 * mm) / LABEL_70_H)
-    off_x = x + (cell_w - LABEL_70_W * k) / 2
-    off_y = y + (cell_h - LABEL_70_H * k) / 2
+    w_mm, h_mm = _item_size_mm(item)
+    lw, lh = w_mm * mm, h_mm * mm
+    k = min((cell_w - 8 * mm) / lw, (cell_h - 8 * mm) / lh)
+    off_x = x + (cell_w - lw * k) / 2
+    off_y = y + (cell_h - lh * k) / 2
     c.saveState()
     c.setStrokeColorRGB(0.8, 0.8, 0.8)
     c.setLineWidth(0.3)
@@ -196,13 +217,20 @@ def build_qr_labels_small_pdf(items: list[dict]) -> bytes:
     """Címkenyomtatós címkék — címkénként egy PDF-oldal. A méret a tételek `size`
     mezőjéből jön (Beállítások): 70x40 (alap, „Kártya”) vagy 51x25 (régi VOID)."""
     big = (items[0].get("size") if items else None) != "51x25"
-    page = (LABEL_70_W, LABEL_70_H) if big else (SMALL_W, SMALL_H)
+
+    def _page(it: dict):
+        if not big:
+            return (SMALL_W, SMALL_H)
+        w_mm, h_mm = _item_size_mm(it)
+        return (w_mm * mm, h_mm * mm)
+
+    page = _page(items[0]) if items else (LABEL_70_W, LABEL_70_H)
     buf = io.BytesIO()
     c = pdf_canvas.Canvas(buf, pagesize=page)
     for index, item in enumerate(items):
         if index > 0:
             c.showPage()
-            c.setPageSize(page)
+            c.setPageSize(_page(item))
         if big:
             _draw_label_70x40(c, item)
         else:
@@ -274,6 +302,13 @@ def _ttf_paths() -> tuple[str | None, str | None]:
 
 
 def render_label_70x40_image(item: dict):
+    """A címke 1 bites képe a tétel elrendezéséből (202. kör: sablon; alapból „Kártya”)."""
+    from app.services.wfm.label_layout import render_layout_image
+
+    return render_layout_image(_item_layout(item), item)
+
+
+def _render_label_70x40_image_legacy(item: dict):
     """A 70×40 mm-es „Kártya” címke 1 bites képe (560×320 dot, Pillow), TTF fonttal —
     ékezetek, félkövér, fekete tulajdon-sáv fehér betűvel. Ugyanaz az elrendezés, mint
     a PDF-változaté (mm × 8)."""
@@ -346,6 +381,12 @@ def _ezpl_70x40_bitmap(item: dict) -> bytes:
     """70×40 mm címke EZPL-ben, a teljes képet a Q minta-paranccsal küldve
     (Qx,y,szélesség bájtban,magasság; 1 bit = 1 dot, 1 = fekete). Nyers bináris —
     az ügynök v4 base64-ből bájtként továbbítja a nyomtatónak."""
+    from app.services.wfm.label_layout import ezpl_bitmap
+
+    return ezpl_bitmap(_item_layout(item), item)
+
+
+def _ezpl_70x40_bitmap_legacy(item: dict) -> bytes:
     from PIL import ImageOps
 
     img = render_label_70x40_image(item)

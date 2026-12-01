@@ -3,6 +3,7 @@
 /** Beállítások (admin): email-fiók az értesítésekhez + skillek + AI integráció. */
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import AppShell from "@/components/AppShell";
 import PermissionMatrix from "@/components/PermissionMatrix";
 import Login2faCard from "@/components/Login2faCard";
@@ -1767,6 +1768,9 @@ export default function BeallitasokPage() {
             </div>
           )}
           <p className="whitespace-pre-line text-xs text-slate-500">{t("settings.printerSetupHint")}</p>
+          <Link href="/beallitasok/gepcimke" className="inline-block rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100">
+            🏷 {t("settings.labelEditorLink")}
+          </Link>
         </div>
 
         {/* Saferpay — kávégépes QR-fizetés */}

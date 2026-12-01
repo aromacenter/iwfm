@@ -96,6 +96,13 @@ async def _label_items(db: AsyncSession, assets: list[Asset]) -> list[dict]:
     ).scalar_one_or_none()
     label_phone = ((ws_row.label_phone if ws_row else None) or "").strip() or None
     label_size = (ws_row.label_size if ws_row else None) or "70x40"  # 200. kör
+    layout = None
+    if label_size != "51x25":
+        # 202. kör: az aktív (szerkeszthető) sablon elrendezése; a méret is ebből jön
+        from app.api.label_templates import active_layout
+
+        layout = await active_layout(db)
+        label_size = f"{int(round(layout['width_mm']))}x{int(round(layout['height_mm']))}"
     items = []
     for a in assets:
         if not a.qr_token:
@@ -108,6 +115,7 @@ async def _label_items(db: AsyncSession, assets: list[Asset]) -> list[dict]:
                 "serial_number": a.serial_number,
                 "phone": label_phone,
                 "size": label_size,
+                "layout": layout,
                 "partner_name": partner_names.get(a.partner_id) if a.partner_id else None,
                 # Ügyfél behozott gépe: a címkére NEM kerül tulajdon-felirat
                 "customer_owned": a.customer_owned,
