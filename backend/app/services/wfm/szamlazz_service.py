@@ -78,6 +78,7 @@ def _vevo_xml(partner: Partner) -> str:
     _addrs = split_addresses(partner.contact_email)
     email = ",".join(_addrs)  # a Számlázz.hu vesszős listát fogad
     tax = partner.tax_number or ""
+    group = (getattr(partner, "group_tax_number", None) or "").strip()  # 203. kör: csoportazonosító
     return (
         "<vevo>"
         f"<nev>{escape(invoice_name)}</nev>"
@@ -87,6 +88,7 @@ def _vevo_xml(partner: Partner) -> str:
         + (f"<email>{escape(email)}</email>" if email else "")
         + "<sendEmail>false</sendEmail>"
         + (f"<adoszam>{escape(tax)}</adoszam>" if tax else "")
+        + (f"<csoportazonosito>{escape(group)}</csoportazonosito>" if group else "")
         + "</vevo>"
     )
 

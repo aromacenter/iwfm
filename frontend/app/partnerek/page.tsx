@@ -51,6 +51,7 @@ interface Partner {
   partner_type: PartnerType;
   tax_number: string | null;
   eu_tax_number: string | null;
+  group_tax_number: string | null;
   reg_number: string | null;
   contact_name: string | null;
   contact_email: string | null;
@@ -90,6 +91,7 @@ const EMPTY = {
   partner_type: "customer" as PartnerType,
   tax_number: "",
   eu_tax_number: "",
+  group_tax_number: "",
   reg_number: "",
   contact_name: "",
   contact_email: "",
@@ -272,6 +274,7 @@ export default function PartnerekPage() {
       partner_type: p.partner_type,
       tax_number: p.tax_number ?? "",
       eu_tax_number: p.eu_tax_number ?? "",
+      group_tax_number: p.group_tax_number ?? "",
       reg_number: p.reg_number ?? "",
       contact_name: p.contact_name ?? "",
       contact_email: p.contact_email ?? "",
@@ -339,6 +342,7 @@ export default function PartnerekPage() {
         partner_type: form.partner_type,
         tax_number: form.tax_number || null,
         eu_tax_number: form.eu_tax_number || null,
+        group_tax_number: form.group_tax_number || null,
         reg_number: form.reg_number || null,
         contact_name: form.contact_name || null,
         contact_email: form.contact_email || null,
@@ -1075,6 +1079,8 @@ export default function PartnerekPage() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {field(t("partners.taxNumber"), "tax_number", { mono: true })}
                 {field(t("partners.euTaxNumber"), "eu_tax_number", { mono: true })}
+                {field(t("partners.groupTaxNumber"), "group_tax_number", { mono: true })}
+                <p className="text-xs text-slate-500 sm:col-span-2">{t("partners.groupTaxNumberHint")}</p>
                 {field(t("partners.regNumber"), "reg_number", { mono: true })}
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

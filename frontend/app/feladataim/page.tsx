@@ -670,7 +670,10 @@ export default function FeladataimPage() {
   async function saveWorksheet() {
     if (!wsTask) return;
     const workRows = ws.works.filter((w) => w.name.trim());
-    if (!ws.work_description.trim() && workRows.length === 0) {
+    const repairRows = ws.repairs.filter((w) => w.name.trim());
+    const materialRows = ws.materials.filter((m) => m.name.trim());
+    // 203. kör: KSZ-en a konstrukció (vagy anyag) is elég — nem kell külön leírás/munka
+    if (!ws.work_description.trim() && workRows.length === 0 && repairRows.length === 0 && materialRows.length === 0) {
       setWsError(t("myTasks.wsWorkRequired"));
       return;
     }

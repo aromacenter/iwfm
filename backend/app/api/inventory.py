@@ -64,6 +64,7 @@ class PartnerBody(BaseModel):
     partner_type: str = Field(default="customer")
     tax_number: str | None = Field(default=None, max_length=32)
     eu_tax_number: str | None = Field(default=None, max_length=32)
+    group_tax_number: str | None = Field(default=None, max_length=32)  # 203. kör: csoportazonosító
     reg_number: str | None = Field(default=None, max_length=64)
     contact_name: str | None = Field(default=None, max_length=256)
     # Több cím vesszővel/pontosvesszővel — minden számla/értesítés mindre megy.
@@ -153,6 +154,7 @@ class PartnerOut(BaseModel):
     partner_type: str
     tax_number: str | None
     eu_tax_number: str | None
+    group_tax_number: str | None = None
     reg_number: str | None
     contact_name: str | None
     contact_email: str | None
@@ -226,6 +228,7 @@ def _partner_out(
         partner_type=p.partner_type,
         tax_number=p.tax_number,
         eu_tax_number=p.eu_tax_number,
+        group_tax_number=p.group_tax_number,
         reg_number=p.reg_number,
         contact_name=p.contact_name,
         contact_email=p.contact_email,

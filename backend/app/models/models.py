@@ -2187,6 +2187,9 @@ class Partner(Base):
     partner_type: Mapped[str] = mapped_column(String(16), nullable=False, default="customer")
     tax_number: Mapped[str | None] = mapped_column(String(32), nullable=True)  # adószám
     eu_tax_number: Mapped[str | None] = mapped_column(String(32), nullable=True)  # közösségi adószám
+    # 203. kör: ÁFA-csoport tagja — a csoportazonosító szám (17xxxxxx-5-xx); a számlán a tag
+    # saját adószáma (tax_number) ÉS a csoportazonosító is szerepel
+    group_tax_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     reg_number: Mapped[str | None] = mapped_column(String(64), nullable=True)  # cégjegyzékszám
     contact_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     # Több cím vesszővel/pontosvesszővel elválasztva — minden számla és

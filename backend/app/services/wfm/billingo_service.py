@@ -251,7 +251,7 @@ async def _find_or_create_billingo_partner(api_key: str, partner: Partner) -> in
         item for item in data.get("data", [])
         if (item.get("name") or "").strip().lower() == invoice_name.strip().lower()
     ]
-    taxcode = (partner.tax_number or "").strip()
+    taxcode = _billingo_taxcode(partner)
     if matches:
         # 171. kör (Zália): több azonos nevű Billingó-karton esetén NEM a találati
         # sorrend dönt — a nálunk tárolt adószámmal egyező kartont választjuk;
@@ -302,12 +302,15 @@ async def _find_or_create_billingo_partner(api_key: str, partner: Partner) -> in
     emails = [e for e in split_addresses(partner.contact_email) if "@" in e]
     if emails:
         body["emails"] = emails
-    taxcode = (partner.tax_number or "").strip()
+    taxcode = _billingo_taxcode(partner)
     if taxcode:
         body["taxcode"] = taxcode
         # e0a4e310: a Billingó a „vevő adószámmal rendelkezik” jelölést a tax_type
         # mezőből veszi — a taxcode önmagában nem állítja be
         body["tax_type"] = "HAS_TAX_NUMBER"
+        member = _billingo_group_member(partner)
+        if member:
+            body["group_member_tax_number"] = member
     try:
         created = await _api(api_key, "POST", "/partners", body)
     except BillingoApiError as exc:
@@ -610,10 +613,23 @@ async def create_handover_invoice(
     return str(created.get("id", "")), doc_type
 
 
+def _billingo_taxcode(partner: Partner) -> str:
+    """203. kör: ÁFA-csoport tagjánál a Billingó „adószám” mezőjébe a CSOPORTAZONOSÍTÓ
+    kerül, a tag saját adószáma a group_member_tax_number mezőbe — így a számlán
+    mindkettő szerepel. Csoport nélkül a sima adószám."""
+    group = (getattr(partner, "group_tax_number", None) or "").strip()
+    return group or (partner.tax_number or "").strip()
+
+
+def _billingo_group_member(partner: Partner) -> str:
+    group = (getattr(partner, "group_tax_number", None) or "").strip()
+    return (partner.tax_number or "").strip() if group else ""
+
+
 async def _complete_billingo_partner(api_key: str, bid: int, remote: dict, partner: Partner) -> None:
-    """Csak a hiányzó mezőket pótoljuk a Billingóban (adószám, cím, e-mail)."""
+    """Csak a hiányzó mezőket pótoljuk a Billingóban (adószám, csoporttag-adószám, cím, e-mail)."""
     body: dict = {}
-    taxcode = (partner.tax_number or "").strip()
+    taxcode = _billingo_taxcode(partner)
     # e0a4e310: hiányzó adószám VAGY hiányzó „adószámmal rendelkezik” jelölés → pótoljuk
     if taxcode and (
         not (remote.get("taxcode") or "").strip()
@@ -621,6 +637,9 @@ async def _complete_billingo_partner(api_key: str, bid: int, remote: dict, partn
     ):
         body["taxcode"] = taxcode
         body["tax_type"] = "HAS_TAX_NUMBER"
+    member = _billingo_group_member(partner)
+    if member and (remote.get("group_member_tax_number") or "").strip() != member:
+        body["group_member_tax_number"] = member
     emails = [e for e in split_addresses(partner.contact_email) if "@" in e]
     if emails and not remote.get("emails"):
         body["emails"] = emails

@@ -47,6 +47,7 @@ ENTITY_FIELDS: dict[str, list[dict]] = {
         {"key": "partner_type", "required": False, "max_len": 16, "type": "partner_type"},
         {"key": "tax_number", "required": False, "max_len": 32, "type": "str"},
         {"key": "eu_tax_number", "required": False, "max_len": 32, "type": "str"},
+        {"key": "group_tax_number", "required": False, "max_len": 32, "type": "str"},
         {"key": "reg_number", "required": False, "max_len": 64, "type": "str"},
         {"key": "contact_name", "required": False, "max_len": 256, "type": "str"},
         {"key": "contact_email", "required": False, "max_len": 1000, "type": "str"},

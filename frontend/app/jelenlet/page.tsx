@@ -46,7 +46,10 @@ function toIso(date: string, time: string): string {
 }
 
 export default function JelenletPage() {
-  const [view, setView] = useState<"list" | "timecard" | "punches">("list");
+  const [view, setView] = useState<"list" | "timecard" | "punches" | "calendar">("list");
+  // 203. kör (hibajegy 90cf3643): naptár-nézet szűrői — dolgozó / telephely (csoport) / mindenki
+  const [calEmp, setCalEmp] = useState<string>("");
+  const [calSite, setCalSite] = useState<string>("");
   // Blokkolás-napló: melyik nap eseményeit mutatjuk (alapból ma)
   const [punchDay, setPunchDay] = useState<string>(() => isoDate(new Date()));
   const [{ from, to }, setRange] = useState(monthBounds());
@@ -85,8 +88,8 @@ export default function JelenletPage() {
 
   // Az aktív nézet időszaka: lista = választott tartomány; timecard = a hét;
   // blokkolás-napló = egyetlen nap.
-  const effFrom = view === "list" ? from : view === "punches" ? punchDay : isoDate(weekStart);
-  const effTo = view === "list" ? to : view === "punches" ? punchDay : isoDate(addDays(weekStart, 6));
+  const effFrom = view === "list" || view === "calendar" ? from : view === "punches" ? punchDay : isoDate(weekStart);
+  const effTo = view === "list" || view === "calendar" ? to : view === "punches" ? punchDay : isoDate(addDays(weekStart, 6));
 
   const load = useCallback(() => {
     api
@@ -317,7 +320,7 @@ export default function JelenletPage() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-bold">{t("att.title")}</h1>
         <div className="flex overflow-hidden rounded-lg border border-slate-300 text-sm">
-          {(["list", "timecard", "punches"] as const).map((mode) => (
+          {(["list", "calendar", "timecard", "punches"] as const).map((mode) => (
             <button
               key={mode}
               onClick={() => setView(mode)}
@@ -325,15 +328,31 @@ export default function JelenletPage() {
                 view === mode ? "bg-indigo-600 text-white" : "bg-white text-slate-600 hover:bg-slate-100"
               }`}
             >
-              {mode === "list" ? t("att.viewList") : mode === "timecard" ? t("att.viewTimecard") : t("att.viewPunches")}
+              {mode === "list" ? t("att.viewList") : mode === "calendar" ? t("att.viewCalendar") : mode === "timecard" ? t("att.viewTimecard") : t("att.viewPunches")}
             </button>
           ))}
         </div>
-        {view === "list" ? (
+        {view === "list" || view === "calendar" ? (
           <>
             <input type="date" value={from} onChange={(e) => setRange({ from: e.target.value, to })} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
             <span className="text-slate-400">→</span>
             <input type="date" value={to} onChange={(e) => setRange({ from, to: e.target.value })} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            {view === "calendar" && (
+              <>
+                <button type="button" onClick={() => { const m = mondayOf(new Date()); setRange({ from: isoDate(m), to: isoDate(addDays(m, 6)) }); }} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs hover:bg-slate-100">{t("att.calThisWeek")}</button>
+                <button type="button" onClick={() => setRange(monthBounds())} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs hover:bg-slate-100">{t("att.calThisMonth")}</button>
+                <select value={calEmp} onChange={(e) => setCalEmp(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm">
+                  <option value="">{t("att.calEveryone")}</option>
+                  {employees.filter((e) => e.status === "active").map((e) => <option key={e.id} value={e.id}>{e.last_name} {e.first_name}</option>)}
+                </select>
+                {Array.from(new Set(employees.map((e) => e.site).filter((s): s is string => !!s))).length > 0 && (
+                  <select value={calSite} onChange={(e) => setCalSite(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm">
+                    <option value="">{t("att.calAllSites")}</option>
+                    {Array.from(new Set(employees.map((e) => e.site).filter((s): s is string => !!s))).sort().map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                )}
+              </>
+            )}
           </>
         ) : view === "punches" ? (
           <div className="flex items-center gap-1 rounded-lg border border-slate-300 bg-white">
@@ -444,6 +463,92 @@ export default function JelenletPage() {
           </table>
         </div>
       )}
+
+      {view === "calendar" && (() => {
+        // Naptár-rács: dolgozó × nap az időszakra (max. 92 nap), óra/nap; hétvége szürke;
+        // utolsó oszlop a személyenkénti összes, alsó sor a naponkénti összes.
+        const start = new Date(from);
+        const end = new Date(to);
+        const nDays = Math.max(0, Math.min(92, Math.round((end.getTime() - start.getTime()) / 86400000) + 1));
+        const days = Array.from({ length: nDays }, (_, i) => addDays(start, i));
+        const rows = employees
+          .filter((e) => e.status === "active" || entries.some((x) => x.employee_id === e.id))
+          .filter((e) => !calEmp || e.id === calEmp)
+          .filter((e) => !calSite || e.site === calSite);
+        const fmtH = (min: number) => (min > 0 ? (min / 60).toFixed(1).replace(".", ",") : "");
+        const cellTitle = (empId: string, day: string) =>
+          (entriesByCell.get(`${empId}|${day}`) ?? [])
+            .map((e) => `${new Date(e.clock_in).toTimeString().slice(0, 5)}–${e.clock_out ? new Date(e.clock_out).toTimeString().slice(0, 5) : "…"}${e.break_minutes ? ` (szünet ${e.break_minutes} p)` : ""}`)
+            .join("\n");
+        const grand = rows.reduce((s, emp) => s + days.reduce((a, d) => a + dayMinutes(emp.id, isoDate(d)), 0), 0);
+        return (
+          <div className="space-y-2">
+            <p className="text-sm text-slate-600">
+              {t("att.calSummary", { n: rows.length, days: nDays, hours: (grand / 60).toFixed(1) })}
+              {nDays === 92 && <span className="ml-2 text-xs text-amber-700">{t("att.calCapped")}</span>}
+            </p>
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <table className="text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500">
+                    <th className="sticky left-0 z-10 w-44 bg-white px-3 py-2">{t("att.employee")}</th>
+                    {days.map((d, i) => {
+                      const we = d.getDay() === 0 || d.getDay() === 6;
+                      return (
+                        <th key={i} className={`px-1.5 py-2 text-center font-normal ${we ? "bg-slate-50 text-slate-400" : ""}`}>
+                          <div className="text-[10px]">{t(`sched.days.${(d.getDay() + 6) % 7}`).slice(0, 2)}</div>
+                          <div className={we ? "" : "font-semibold text-slate-700"}>{d.getDate()}</div>
+                        </th>
+                      );
+                    })}
+                    <th className="px-3 py-2 text-right">{t("att.calTotal")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((emp) => {
+                    const total = days.reduce((a, d) => a + dayMinutes(emp.id, isoDate(d)), 0);
+                    return (
+                      <tr key={emp.id} className="border-b border-slate-100">
+                        <td className="sticky left-0 z-10 bg-white px-3 py-1.5 font-medium">
+                          {emp.last_name} {emp.first_name}
+                          {emp.site && <span className="ml-1 text-xs font-normal text-slate-400">· {emp.site}</span>}
+                        </td>
+                        {days.map((d, i) => {
+                          const iso = isoDate(d);
+                          const min = dayMinutes(emp.id, iso);
+                          const we = d.getDay() === 0 || d.getDay() === 6;
+                          return (
+                            <td key={i} title={cellTitle(emp.id, iso) || undefined}
+                              className={`px-1 py-1.5 text-center ${min > 0 ? "bg-emerald-50 font-medium text-emerald-800" : we ? "bg-slate-50 text-slate-300" : "text-slate-300"}`}>
+                              {min > 0 ? fmtH(min) : "·"}
+                            </td>
+                          );
+                        })}
+                        <td className="px-3 py-1.5 text-right font-semibold">{(total / 60).toFixed(1)} h</td>
+                      </tr>
+                    );
+                  })}
+                  {rows.length === 0 && (
+                    <tr><td colSpan={days.length + 2} className="px-3 py-6 text-center text-slate-400">{t("att.calNoRows")}</td></tr>
+                  )}
+                </tbody>
+                {rows.length > 1 && (
+                  <tfoot>
+                    <tr className="border-t border-slate-200 bg-slate-50 text-xs">
+                      <td className="sticky left-0 z-10 bg-slate-50 px-3 py-1.5 font-semibold">{t("att.calDayTotal")}</td>
+                      {days.map((d, i) => {
+                        const m = rows.reduce((a, emp) => a + dayMinutes(emp.id, isoDate(d)), 0);
+                        return <td key={i} className="px-1 py-1.5 text-center text-slate-600">{fmtH(m)}</td>;
+                      })}
+                      <td className="px-3 py-1.5 text-right font-semibold">{(grand / 60).toFixed(1)} h</td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+        );
+      })()}
 
       {view === "timecard" && (
         <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">

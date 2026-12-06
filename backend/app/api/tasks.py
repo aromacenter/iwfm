@@ -606,8 +606,17 @@ async def _upsert_worksheet(
     if ws is None:
         ws = Worksheet(task_id=task.id, serial=await _next_worksheet_serial(db), created_by=actor.id)
         db.add(ws)
-    # Leírás VAGY legalább egy tételes munka kell — mindkettő üresen 422.
-    if not body.work_description.strip() and not body.works:
+    # Leírás VAGY legalább egy tétel (munka, javítási konstrukció vagy anyag) kell —
+    # mind üresen 422. 203. kör (hibajegy 249a4dad): a külső szervizes KSZ-munkalapon
+    # tipikusan CSAK konstrukciókat visz fel (leírás nélkül), a belső munkalapból
+    # átadott KSZ pedig üres leírással jön — eddig mindkettő „üres” hibát dobott,
+    # a szervizes és a képviselő (Ügyfél-árak) sem tudta menteni.
+    if (
+        not body.work_description.strip()
+        and not body.works
+        and not body.repair_options
+        and not body.materials
+    ):
         raise HTTPException(status_code=422, detail={"code": "worksheet.empty"})
     ws.work_description = body.work_description.strip()
     # Szerelő: a mentett érték, annak hiányában a feladat-szintű kiadás

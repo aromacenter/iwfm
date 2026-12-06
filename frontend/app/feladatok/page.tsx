@@ -524,7 +524,30 @@ export default function FeladatokPage() {
     status: string; selected: string | null; accepted_by: string | null;
     accepted_at: string | null; options: { name: string; price_net: number | null }[];
   } | null>(null);
-  const [priceEdit, setPriceEdit] = useState<{ task: TaskOut; ws: WsData; prices: string[]; workPrices: string[]; repairPrices: string[]; fee: string; discount: boolean; customerNote: string } | null>(null);
+  const [priceEdit, setPriceEdit] = useState<{ task: TaskOut; ws: WsData; prices: string[]; workPrices: string[]; repairPrices: string[]; fee: string; discount: boolean; customerNote: string; baseWorks: number; baseRepair: number } | null>(null);
+  const priceDecided = !!priceEdit && (priceEdit.ws.quote_status === "accepted" || priceEdit.ws.quote_status === "declined");
+  // 203. kör (hibajegy 249a4dad): a képviselő/admin itt is felvehet munkát és konstrukciót —
+  // nem kell megvárni, hogy a külsős szervizes rögzítse őket.
+  function addPriceRow(kind: "works" | "repair_options") {
+    if (!priceEdit) return;
+    const row = { name: "", cost_net: null, price_net: null };
+    const ws = { ...priceEdit.ws, [kind]: [...(priceEdit.ws[kind] ?? []), row] };
+    setPriceEdit(kind === "works" ? { ...priceEdit, ws, workPrices: [...priceEdit.workPrices, ""] } : { ...priceEdit, ws, repairPrices: [...priceEdit.repairPrices, ""] });
+  }
+  function removePriceRow(kind: "works" | "repair_options", i: number) {
+    if (!priceEdit) return;
+    const rows = [...(priceEdit.ws[kind] ?? [])];
+    rows.splice(i, 1);
+    const ws = { ...priceEdit.ws, [kind]: rows };
+    if (kind === "works") { const p = [...priceEdit.workPrices]; p.splice(i, 1); setPriceEdit({ ...priceEdit, ws, workPrices: p }); }
+    else { const p = [...priceEdit.repairPrices]; p.splice(i, 1); setPriceEdit({ ...priceEdit, ws, repairPrices: p }); }
+  }
+  function setPriceRow(kind: "works" | "repair_options", i: number, patch: { name?: string; cost_net?: number | null }) {
+    if (!priceEdit) return;
+    const rows = [...(priceEdit.ws[kind] ?? [])];
+    rows[i] = { ...rows[i], ...patch };
+    setPriceEdit({ ...priceEdit, ws: { ...priceEdit.ws, [kind]: rows } });
+  }
 
   async function openPriceEdit(task: TaskOut) {
     try {
@@ -551,6 +574,8 @@ export default function FeladatokPage() {
         fee: ws.maintenance_fee != null ? String(ws.maintenance_fee) : "",
         discount: ws.fee_discount,
         customerNote: ws.customer_note ?? "",
+        baseWorks: (ws.works ?? []).length,
+        baseRepair: options.length,
       });
     } catch (err) {
       toast(errorMessage(err), "error");
@@ -562,15 +587,15 @@ export default function FeladatokPage() {
     await api.put(`/api/tasks/${priceEdit.task.id}/worksheet`, {
         work_description: priceEdit.ws.work_description,
         works: (priceEdit.ws.works ?? []).map((w, i) => ({
-          name: w.name,
+          name: w.name.trim(),
           cost_net: w.cost_net,
           price_net: priceEdit.workPrices[i] ? Number(priceEdit.workPrices[i]) : null,
-        })),
+        })).filter((w) => w.name),
         repair_options: (priceEdit.ws.repair_options ?? []).map((w, i) => ({
-          name: w.name,
+          name: w.name.trim(),
           cost_net: w.cost_net,
           price_net: priceEdit.repairPrices[i] ? Number(priceEdit.repairPrices[i]) : null,
-        })),
+        })).filter((w) => w.name),
         hours_spent: priceEdit.ws.hours_spent,
         client_name: priceEdit.ws.client_name,
         client_location: priceEdit.ws.client_location,
@@ -1271,9 +1296,20 @@ export default function FeladatokPage() {
                   <tbody>
                     {priceEdit.ws.works.map((w, i) => (
                       <tr key={i} className="border-t border-slate-100">
-                        <td className="py-1.5 pr-2">🔧 {w.name}</td>
+                        <td className="py-1.5 pr-2">
+                          {i >= priceEdit.baseWorks ? (
+                            <span className="flex items-center gap-1">
+                              🔧 <input value={w.name} onChange={(e) => setPriceRow("works", i, { name: e.target.value })} placeholder={t("tasks.priceRowNamePh")} className="w-full rounded-lg border border-indigo-300 px-2 py-1 text-sm" autoFocus />
+                              <button type="button" onClick={() => removePriceRow("works", i)} className="px-1 text-slate-400 hover:text-red-600" title={t("common.delete")}>✕</button>
+                            </span>
+                          ) : (
+                            <>🔧 {w.name}</>
+                          )}
+                        </td>
                         <td className="py-1.5 pr-2 text-right text-orange-700">
-                          {w.cost_net != null ? `${w.cost_net.toLocaleString("hu-HU")} Ft` : "—"}
+                          {i >= priceEdit.baseWorks ? (
+                            <input type="number" min={0} value={w.cost_net ?? ""} onChange={(e) => setPriceRow("works", i, { cost_net: e.target.value === "" ? null : Number(e.target.value) })} placeholder="—" className="w-24 rounded-lg border border-orange-200 px-2 py-1 text-right text-sm" />
+                          ) : w.cost_net != null ? `${w.cost_net.toLocaleString("hu-HU")} Ft` : "—"}
                         </td>
                         <td className="py-1.5 text-right">
                           <input
@@ -1307,7 +1343,14 @@ export default function FeladatokPage() {
                     {priceEdit.ws.repair_options.map((w, i) => (
                       <tr key={i} className="border-t border-slate-100">
                         <td className="py-1.5 pr-2">
-                          🛠 {w.name}
+                          {i >= priceEdit.baseRepair ? (
+                            <span className="flex items-center gap-1">
+                              🛠 <input value={w.name} onChange={(e) => setPriceRow("repair_options", i, { name: e.target.value })} placeholder={t("tasks.priceRowNamePh")} className="w-full rounded-lg border border-indigo-300 px-2 py-1 text-sm" autoFocus />
+                              <button type="button" onClick={() => removePriceRow("repair_options", i)} className="px-1 text-slate-400 hover:text-red-600" title={t("common.delete")}>✕</button>
+                            </span>
+                          ) : (
+                            <>🛠 {w.name}</>
+                          )}
                           {priceEdit.ws.quote_serial && w.price_net != null && (
                             <a
                               href={`/api/tasks/${priceEdit.task.id}/worksheet/quote-pdf?option=${i + 1}`}
@@ -1331,7 +1374,9 @@ export default function FeladatokPage() {
                           )}
                         </td>
                         <td className="py-1.5 pr-2 text-right text-orange-700">
-                          {w.cost_net != null ? `${w.cost_net.toLocaleString("hu-HU")} Ft` : "—"}
+                          {i >= priceEdit.baseRepair ? (
+                            <input type="number" min={0} value={w.cost_net ?? ""} onChange={(e) => setPriceRow("repair_options", i, { cost_net: e.target.value === "" ? null : Number(e.target.value) })} placeholder="—" className="w-24 rounded-lg border border-orange-200 px-2 py-1 text-right text-sm" />
+                          ) : w.cost_net != null ? `${w.cost_net.toLocaleString("hu-HU")} Ft` : "—"}
                         </td>
                         <td className="py-1.5 text-right">
                           <input
@@ -1358,6 +1403,13 @@ export default function FeladatokPage() {
               <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
                 {t("tasks.priceEditEmpty")}
               </p>
+            )}
+            {!priceDecided && (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => addPriceRow("repair_options")} className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-800 hover:bg-indigo-100">+ {t("tasks.priceAddRepair")}</button>
+                <button type="button" onClick={() => addPriceRow("works")} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-100">+ {t("tasks.priceAddWork")}</button>
+                <span className="self-center text-xs text-slate-500">{t("tasks.priceAddHint")}</span>
+              </div>
             )}
             {priceEdit.ws.materials.length > 0 && (
               <div className="overflow-x-auto">
