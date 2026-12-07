@@ -486,6 +486,7 @@ export default function JelenletPage() {
             <p className="text-sm text-slate-600">
               {t("att.calSummary", { n: rows.length, days: nDays, hours: (grand / 60).toFixed(1) })}
               {nDays === 92 && <span className="ml-2 text-xs text-amber-700">{t("att.calCapped")}</span>}
+              <span className="ml-2 text-xs text-slate-400">{t("att.calEditHint")}</span>
             </p>
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
               <table className="text-sm">
@@ -517,10 +518,30 @@ export default function JelenletPage() {
                           const iso = isoDate(d);
                           const min = dayMinutes(emp.id, iso);
                           const we = d.getDay() === 0 || d.getDay() === 6;
+                          const cellEntries = entriesByCell.get(`${emp.id}|${iso}`) ?? [];
+                          const openOnly = cellEntries.some((e) => !e.clock_out);
                           return (
                             <td key={i} title={cellTitle(emp.id, iso) || undefined}
-                              className={`px-1 py-1.5 text-center ${min > 0 ? "bg-emerald-50 font-medium text-emerald-800" : we ? "bg-slate-50 text-slate-300" : "text-slate-300"}`}>
-                              {min > 0 ? fmtH(min) : "·"}
+                              className={`px-1 py-1.5 text-center ${min > 0 || cellEntries.length > 0 ? (openOnly ? "bg-amber-50 font-medium text-amber-800" : "bg-emerald-50 font-medium text-emerald-800") : we ? "bg-slate-50 text-slate-300" : "text-slate-300"}`}>
+                              {cellEntries.length === 0 ? (
+                                "·"
+                              ) : cellEntries.length === 1 ? (
+                                // 203/b: a napi órára kattintva szerkeszthető a be-/kilépés (nyitva felejtett blokkolás javítása)
+                                <button type="button" onClick={() => openEdit(cellEntries[0])} title={`${cellTitle(emp.id, iso)}
+${t("att.calEditHint")}`}
+                                  className="rounded px-1 hover:bg-white/70 hover:underline">
+                                  {openOnly ? `${fmtH(min) || "?"}⚠` : fmtH(min)}
+                                </button>
+                              ) : (
+                                <span className="inline-flex flex-wrap justify-center gap-0.5">
+                                  {cellEntries.map((e) => (
+                                    <button key={e.id} type="button" onClick={() => openEdit(e)} title={t("att.calEditHint")}
+                                      className="rounded border border-emerald-200 bg-white/70 px-1 text-[11px] hover:underline">
+                                      {e.clock_out ? fmtH(e.worked_minutes ?? 0) || "0" : "⚠"}
+                                    </button>
+                                  ))}
+                                </span>
+                              )}
                             </td>
                           );
                         })}

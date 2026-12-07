@@ -1278,7 +1278,7 @@ export default function FeladatokPage() {
                 </p>
               );
             })()}
-            {!priceEdit.ws.work_description.trim() && (
+            {!priceEdit.ws.work_description.trim() && (priceEdit.ws.works ?? []).length === 0 && !(priceEdit.ws.repair_options ?? []).some((w) => w.name.trim()) && priceEdit.ws.materials.length === 0 && (
               <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
                 {t("tasks.priceEditNotFilled")}
               </p>
@@ -1633,7 +1633,7 @@ export default function FeladatokPage() {
               <button onClick={() => setPriceEdit(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-100">{t("common.cancel")}</button>
               <button
                 onClick={savePrices}
-                disabled={!priceEdit.ws.work_description.trim() && (priceEdit.ws.works ?? []).length === 0}
+                disabled={!priceEdit.ws.work_description.trim() && (priceEdit.ws.works ?? []).length === 0 && (priceEdit.ws.repair_options ?? []).some((w) => w.name.trim()) === false && priceEdit.ws.materials.length === 0}
                 className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-40"
               >
                 💾 {t("common.save")}
