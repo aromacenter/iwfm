@@ -1403,7 +1403,11 @@ export default function ElszamolasPage() {
     };
   }
 
-  async function createSettlement() {
+  // 206. kör: véglegesítés előtt ellenőrző ablak — „Minden átadott áru rögzítésre került?”
+  // a beírt átadások, gépek/számlálók, leltár és megjegyzés listájával; Igen → mentés, Nem → vissza.
+  const [confirmSave, setConfirmSave] = useState<{ handovers: string[]; machines: string[]; stock: string[]; note: string } | null>(null);
+
+  async function createSettlement(confirmed = false) {
     if (!partnerId) return;
     const built = buildSettlementPayload();
     if (built.belowPrev) {
@@ -1412,6 +1416,27 @@ export default function ElszamolasPage() {
     }
     if (!built.hasContent) return;
     const { payload } = built;
+    if (!confirmed) {
+      const fmtN = (n: number) => n.toLocaleString("hu-HU", { maximumFractionDigits: 2 });
+      const handoversList = payload.handovers.map((h) => {
+        const sr = stockRows.find((x) => x.product_id === h.product_id);
+        const name = sr?.product_name ?? "?";
+        const unit = sr?.unit ?? "";
+        const price = h.price != null && sr && !sr.is_consignment ? ` · ${ft(Math.round(h.price * (1 + 0.27)))}/${unit}` : "";
+        return `${name} — ${fmtN(h.quantity)} ${unit}${price}`;
+      });
+      const machinesList = payload.machines.map((m) => {
+        const cm = ctx?.machines.find((x) => x.asset_id === m.asset_id);
+        return `${cm?.name ?? "?"} (${cm?.barcode ?? ""}): ${cm?.prev_counter ?? "?"} → ${m.new_counter}${m.service_portions ? ` · ${t("cons.confirmService", { n: m.service_portions })}` : ""}`;
+      });
+      const stockList = payload.lines.map((l) => {
+        const sr = stockRows.find((x) => x.product_id === l.product_id);
+        return `${sr?.product_name ?? "?"}: ${t("cons.confirmPhysical", { qty: fmtN(l.physical_qty), unit: sr?.unit ?? "kg" })}`;
+      });
+      setConfirmSave({ handovers: handoversList, machines: machinesList, stock: stockList, note: payload.note ?? "" });
+      return;
+    }
+    setConfirmSave(null);
     const paid = payload.paid_amount;
     setBusy(true);
     try {
@@ -2973,7 +2998,7 @@ export default function ElszamolasPage() {
                   className="min-w-40 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
                 <button
-                  onClick={createSettlement}
+                  onClick={() => void createSettlement()}
                   disabled={
                     busy ||
                     (stockRows.every((s) => physical[s.product_id] === "" || physical[s.product_id] === undefined) &&
@@ -3351,6 +3376,45 @@ export default function ElszamolasPage() {
         </div>
       )}
 
+      {confirmSave && (
+        <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/50 p-4">
+          <div className="my-10 w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-semibold">{t("cons.confirmTitle")}</h2>
+            <div className="space-y-3 text-sm">
+              <div>
+                <div className="text-xs font-semibold uppercase text-slate-400">{t("cons.confirmHandovers")}</div>
+                {confirmSave.handovers.length === 0 ? (
+                  <p className="mt-1 rounded-lg bg-amber-50 px-3 py-2 font-medium text-amber-800">⚠ {t("cons.confirmNoHandovers")}</p>
+                ) : (
+                  <ul className="mt-1 list-disc pl-5">{confirmSave.handovers.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                )}
+              </div>
+              {confirmSave.machines.length > 0 && (
+                <div>
+                  <div className="text-xs font-semibold uppercase text-slate-400">{t("cons.confirmMachines")}</div>
+                  <ul className="mt-1 list-disc pl-5">{confirmSave.machines.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                </div>
+              )}
+              {confirmSave.stock.length > 0 && (
+                <div>
+                  <div className="text-xs font-semibold uppercase text-slate-400">{t("cons.confirmStock")}</div>
+                  <ul className="mt-1 list-disc pl-5">{confirmSave.stock.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                </div>
+              )}
+              {confirmSave.note && (
+                <div>
+                  <div className="text-xs font-semibold uppercase text-slate-400">{t("cons.confirmNote")}</div>
+                  <p className="mt-1 whitespace-pre-line">{confirmSave.note}</p>
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setConfirmSave(null)} className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700">✕ {t("cons.confirmNo")}</button>
+              <button type="button" onClick={() => void createSettlement(true)} disabled={busy} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">✓ {t("cons.confirmYes")}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {signing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="relative max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
