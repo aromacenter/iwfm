@@ -3803,9 +3803,11 @@ export default function ElszamolasPage() {
             return [d.product, qty, d.note].filter(Boolean).join(" · ");
           }
           if (e.kind !== "audit") return e.text ?? e.action;
-          if (e.action === "settlement.override" && Array.isArray((e.detail as { overrides?: unknown } | null)?.overrides)) {
-            // kézi átírás olvashatóan: „Tenebre (16688487143): szerviz-adag 0 → 9”
-            const ov = (e.detail as { overrides: { field?: string; target?: string; product?: string; from?: unknown; to?: unknown }[] }).overrides;
+          const rawOv = (e.detail as { overrides?: unknown } | null)?.overrides;
+          if (e.action === "settlement.override" && rawOv) {
+            // kézi átírás olvashatóan: „Tenebre (16688487143): szerviz-adag 0 → 9” — lista VAGY egyetlen objektum
+            type Ovr = { field?: string; target?: string; product?: string; from?: unknown; to?: unknown };
+            const ov: Ovr[] = Array.isArray(rawOv) ? (rawOv as Ovr[]) : typeof rawOv === "object" ? [rawOv as Ovr] : [];
             const parts = ov.map((o) => {
               const fk = `cons.ovrField.${o.field ?? ""}`;
               const field = t(fk) !== fk ? t(fk) : (o.field ?? "");
