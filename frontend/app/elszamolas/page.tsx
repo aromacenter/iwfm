@@ -373,6 +373,17 @@ export default function ElszamolasPage() {
   const [history, setHistory] = useState<Settlement[]>([]);
   const [infoPartner, setInfoPartner] = useState<string | null>(null);
   const [companyFilter, setCompanyFilter] = useState("");
+  // 205. kör (ee2f98ae): előzmény-szűrők — képviselő, dátum, partner-név
+  const [histAgent, setHistAgent] = useState("");
+  const [histFrom, setHistFrom] = useState("");
+  const [histTo, setHistTo] = useState("");
+  const [histText, setHistText] = useState("");
+  const [histAgents, setHistAgents] = useState<{ user_id: string | null; name: string; count: number }[]>([]);
+  useEffect(() => {
+    api.get<{ user_id: string | null; name: string; count: number }[]>("/api/settlements/agents").then(setHistAgents).catch(() => {});
+  }, []);
+  // 205. kör (50096b2c): admin meta-javítás a részletes ablakban
+  const [metaFix, setMetaFix] = useState<{ payment: string; settler: string; busy: boolean } | null>(null);
   const [replenish, setReplenish] = useState<{ product_id: string; quantity: string; unit_cost: string; source_warehouse_id: string } | null>(null);
   const [showDebt, setShowDebt] = useState(false);
   // Készlet-visszavét a partnertől raktárba/autóba: null = zárva;
@@ -583,9 +594,12 @@ export default function ElszamolasPage() {
     const params = new URLSearchParams();
     if (partnerId) params.set("partner_id", partnerId);
     if (companyFilter) params.set("company", companyFilter);
+    if (histAgent) params.set("settled_by", histAgent);
+    if (histFrom) params.set("date_from", histFrom);
+    if (histTo) params.set("date_to", histTo);
     const qs = params.toString();
     api.get<Settlement[]>(`/api/settlements${qs ? `?${qs}` : ""}`).then(setHistory).catch(() => {});
-  }, [partnerId, companyFilter]);
+  }, [partnerId, companyFilter, histAgent, histFrom, histTo]);
 
   // Körút-tervező: város-szűrő + megállók kijelölése → Google Maps útvonal.
   const [dueCity, setDueCity] = useState("");
@@ -3019,6 +3033,17 @@ export default function ElszamolasPage() {
           <option value="xp">{COMPANY_SHORT.xp}</option>
           <option value="pc">{COMPANY_SHORT.pc}</option>
         </select>
+        <select value={histAgent} onChange={(e) => setHistAgent(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs" title={t("cons.filterAgent")}>
+          <option value="">{t("cons.filterAgentAll")}</option>
+          {histAgents.filter((a) => a.user_id).map((a) => <option key={a.user_id!} value={a.user_id!}>{a.name} ({a.count})</option>)}
+        </select>
+        <input type="date" value={histFrom} onChange={(e) => setHistFrom(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs" title={t("cons.filterFrom")} />
+        <span className="text-xs text-slate-400">→</span>
+        <input type="date" value={histTo} onChange={(e) => setHistTo(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs" title={t("cons.filterTo")} />
+        <input value={histText} onChange={(e) => setHistText(e.target.value)} placeholder={t("cons.filterPartner")} className="w-44 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs" />
+        {(histAgent || histFrom || histTo || histText) && (
+          <button type="button" onClick={() => { setHistAgent(""); setHistFrom(""); setHistTo(""); setHistText(""); }} className="text-xs text-indigo-600 hover:underline">{t("cons.filterClear")}</button>
+        )}
         {selected.size > 0 && (
           <button
             onClick={bulkDelete}
@@ -3061,7 +3086,7 @@ export default function ElszamolasPage() {
               </tr>
             </thead>
             <tbody>
-              {history.map((s) => (
+              {history.filter((s) => !histText.trim() || (s.partner_name ?? "").toLowerCase().includes(histText.trim().toLowerCase()) || s.settled_by_name.toLowerCase().includes(histText.trim().toLowerCase())).map((s) => (
                 <tr key={s.id} id={`settlement-${s.id}`} className={`border-b border-slate-100 last:border-0 ${highlightId === s.id ? "bg-amber-50 ring-2 ring-inset ring-amber-400" : ""}`}>
                   {canDelete && (
                   <td className="px-3 py-3">
@@ -3842,6 +3867,52 @@ export default function ElszamolasPage() {
                   {s.payment_status && s.payment_status !== "none" ? <span className="ml-1 text-xs font-normal text-slate-500">· {s.payment_status}</span> : null}
                 </div></div>
               </div>
+              {s.note?.startsWith("Régi rendszer #") && (
+                <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900">🗄 {t("cons.detailLegacy")}</p>
+              )}
+              {role === "admin" && (
+                <div className="rounded-xl border border-dashed border-slate-300 p-3 text-sm">
+                  <div className="mb-1 text-xs font-semibold uppercase text-slate-400">{t("cons.detailFix")}</div>
+                  <p className="mb-2 text-xs text-slate-500">{t("cons.detailFixHint")}</p>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="text-xs">
+                      {t("cons.detailFixPayment")}
+                      <select value={metaFix?.payment ?? s.payment_method} onChange={(e) => setMetaFix({ payment: e.target.value, settler: metaFix?.settler ?? "", busy: false })} className="mt-0.5 block rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm" disabled={!!s.billingo_document_id}>
+                        {PAYMENTS.map((m) => <option key={m} value={m}>{t(`cons.payments.${m}`)}</option>)}
+                      </select>
+                    </label>
+                    <label className="text-xs">
+                      {t("cons.detailFixSettler")}
+                      <select value={metaFix?.settler ?? ""} onChange={(e) => setMetaFix({ payment: metaFix?.payment ?? s.payment_method, settler: e.target.value, busy: false })} className="mt-0.5 block rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm">
+                        <option value="">{s.settled_by_name} ({t("cons.detailFixKeep")})</option>
+                        {histAgents.filter((a) => a.user_id).map((a) => <option key={a.user_id!} value={a.user_id!}>{a.name}</option>)}
+                      </select>
+                    </label>
+                    <button type="button" disabled={!metaFix || metaFix.busy || (metaFix.payment === s.payment_method && !metaFix.settler)}
+                      onClick={async () => {
+                        if (!metaFix) return;
+                        setMetaFix({ ...metaFix, busy: true });
+                        try {
+                          const upd = await api.patch<Settlement>(`/api/settlements/${s.id}/meta`, {
+                            payment_method: metaFix.payment !== s.payment_method ? metaFix.payment : null,
+                            settled_by_user_id: metaFix.settler || null,
+                          });
+                          setDetail({ ...detail, s: { ...s, ...upd } });
+                          setMetaFix(null);
+                          toast(t("cons.detailFixDone"), "success");
+                          loadHistory();
+                        } catch (err) {
+                          toast(errorMessage(err), "error");
+                          setMetaFix({ ...metaFix, busy: false });
+                        }
+                      }}
+                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50">
+                      💾 {t("cons.detailFixSave")}
+                    </button>
+                    {s.billingo_document_id && <span className="text-xs text-slate-400">{t("cons.detailFixInvoiced")}</span>}
+                  </div>
+                </div>
+              )}
               {(s.late_fee_pct || s.note) && (
                 <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 whitespace-pre-line">
                   {s.late_fee_pct ? `${t("cons.detailLateFee", { pct: s.late_fee_pct })}\n` : ""}{s.note ? `${t("cons.detailNote")}: ${s.note}` : ""}

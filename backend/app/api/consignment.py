@@ -3902,6 +3902,63 @@ class SettlementTimelineOut(BaseModel):
     delivery_notes: list[str]
 
 
+class SettlementMetaBody(BaseModel):
+    payment_method: str | None = Field(default=None, pattern="^(cash|card|transfer|cod)$")
+    settled_by_user_id: str | None = None
+
+
+@settlements_router.patch("/{settlement_id}/meta", response_model=SettlementOut)
+async def fix_settlement_meta(
+    settlement_id: str,
+    body: SettlementMetaBody,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_perm("settlements")),
+):
+    """205. kör (50096b2c): a régi rendszerből átemelt (vagy tévesen rögzített)
+    elszámolás FIZETÉSI MÓDJA és RÖGZÍTŐJE admin által javítható — ezek döntik el,
+    kinek a kasszájában és készpénzként jelenik-e meg. Naplózva (előtte/utána);
+    kiszámlázott elszámolásnál a fizetési mód nem írható át (a számla rögzíti)."""
+    if actor.role != "admin":
+        raise HTTPException(status_code=403, detail={"code": "auth.admin_only"})
+    s = await _get_settlement_or_404(db, settlement_id)
+    before = {"payment_method": s.payment_method, "settled_by": s.settled_by_name}
+    changed = False
+    if body.payment_method is not None and body.payment_method != s.payment_method:
+        if s.invoiced and s.billingo_document_id:
+            raise HTTPException(status_code=422, detail={"code": "settlement.meta_invoiced"})
+        if s.no_vat and body.payment_method != "cash":
+            raise HTTPException(status_code=422, detail={"code": "settlement.no_vat_cash_only"})
+        s.payment_method = body.payment_method
+        if body.payment_method in ("cash", "card", "cod"):
+            s.payment_status = "paid"
+            s.paid_at = s.paid_at or s.created_at
+        changed = True
+    if body.settled_by_user_id:
+        try:
+            uid = uuid.UUID(body.settled_by_user_id)
+        except ValueError:
+            raise HTTPException(status_code=422, detail={"code": "settlement.bad_user"})
+        u = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
+        if u is None:
+            raise HTTPException(status_code=422, detail={"code": "settlement.bad_user"})
+        if u.id != s.settled_by_user_id:
+            s.settled_by_user_id = u.id
+            s.settled_by_name = u.display_name
+            changed = True
+    if changed:
+        await record_audit(
+            db, actor=actor, action="settlement.meta_fix", entity_type="settlement",
+            entity_id=str(s.id),
+            detail={"before": before, "after": {"payment_method": s.payment_method, "settled_by": s.settled_by_name}},
+            request=request,
+        )
+        await db.commit()
+        await db.refresh(s)
+    pname = (await db.execute(select(Partner.name).where(Partner.id == s.partner_id))).scalar_one_or_none()
+    return _settlement_out(s, pname)
+
+
 @settlements_router.get("/{settlement_id}/timeline", response_model=SettlementTimelineOut)
 async def settlement_timeline(
     settlement_id: str,

@@ -40,8 +40,9 @@ COMPANIES = {"xp": "X-Presso Coffee Kft.", "pc": "Premium Caffe Kft."}
 
 # Adagáras (számlálós) kávé-tétel megnevezése a számlán — a szerződés bérleti
 # díjként tartalmazza az adagra jutó kávé árát, a számlára EZ a szöveg megy.
+# 205. kör (b443646d): a tétel neve „Kávéfőző gép bérleti díj …” — a számlán ez a megnevezés kell
 PORTION_LINE_NAME = (
-    "Bérleti díj (szerződés szerint tartalmazza az 1 adagra jutó kávé árát is)"
+    "Kávéfőző gép bérleti díj (szerződés szerint tartalmazza az 1 adagra jutó kávé árát is)"
 )
 # 144. kör (d5d54ecf): szerződés-kapcsolóval a kávésorok egy havi tételben
 MONTHLY_RENT_LINE_NAME = "Kávéfőző gép bérleti díj"

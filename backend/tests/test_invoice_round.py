@@ -36,7 +36,7 @@ def test_transfer_due_priority():
 
 
 def test_portion_line_name_mentions_rental():
-    assert PORTION_LINE_NAME.startswith("Bérleti díj")
+    assert PORTION_LINE_NAME.startswith("Kávéfőző gép bérleti díj")
 
 
 def _ws(**kw) -> Worksheet:
