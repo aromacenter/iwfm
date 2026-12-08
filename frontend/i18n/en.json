@@ -454,6 +454,13 @@
     "detailLegend": "📦 blue: handed-over coffee (0 Ft, consignment stock) · 📄 yellow: contract item (rent, minimum shortfall)",
     "detailTimeline": "What happened, who did it",
     "detailNoEvents": "No logged events.",
+    "ovrField": {
+          "unit_price": "unit price",
+          "service_portions": "service portions",
+          "price": "price",
+          "kg_price": "price per kg",
+          "discount_pct": "discount %"
+    },
     "tl": {
           "settlement_create": "Settlement recorded",
           "settlement_override": "Manual override (unit price / service portions)",

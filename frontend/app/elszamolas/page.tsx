@@ -3792,7 +3792,23 @@ export default function ElszamolasPage() {
         const isContract = (l: SettlementLineRow) => l.product_id === null;
         const fmtQ = (n: number) => n.toLocaleString("hu-HU", { maximumFractionDigits: 2 });
         const describe = (e: TimelineEvent) => {
+          if (e.kind === "stock") {
+            const d = (e.detail ?? {}) as { product?: string; delta?: number; unit?: string; note?: string | null };
+            const delta = Number(d.delta ?? 0);
+            const qty = delta ? `${delta > 0 ? "+" : ""}${fmtQ(delta)} ${d.unit ?? ""}`.trim() : "";
+            return [d.product, qty, d.note].filter(Boolean).join(" · ");
+          }
           if (e.kind !== "audit") return e.text ?? e.action;
+          if (e.action === "settlement.override" && Array.isArray((e.detail as { overrides?: unknown } | null)?.overrides)) {
+            // kézi átírás olvashatóan: „Tenebre (16688487143): szerviz-adag 0 → 9”
+            const ov = (e.detail as { overrides: { field?: string; target?: string; product?: string; from?: unknown; to?: unknown }[] }).overrides;
+            const parts = ov.map((o) => {
+              const fk = `cons.ovrField.${o.field ?? ""}`;
+              const field = t(fk) !== fk ? t(fk) : (o.field ?? "");
+              return `${o.product ?? ""}${o.target ? ` (${o.target})` : ""}: ${field} ${String(o.from ?? "—")} → ${String(o.to ?? "—")}`;
+            });
+            return `${t("cons.tl.settlement_override")} — ${parts.join("; ")}`;
+          }
           const d = describeAudit({ action: e.action, entity_type: e.entity_type ?? "settlement", entity_id: e.entity_id, detail: e.detail }, lang === "hu" ? "hu" : "en");
           const key = `cons.tl.${e.action.replace(/\./g, "_")}`;
           const label = t(key) !== key ? t(key) : e.action;
@@ -3882,7 +3898,7 @@ export default function ElszamolasPage() {
                     {detail.events.length === 0 ? <p className="text-sm text-slate-400">{t("cons.detailNoEvents")}</p> : (
                       <ol className="space-y-1 text-sm">
                         {detail.events.map((e, i) => (
-                          <li key={i} className="flex flex-wrap items-baseline gap-x-2 rounded-lg px-2 py-1 odd:bg-slate-50">
+                          <li key={i} className={`flex flex-wrap items-baseline gap-x-2 rounded-lg px-2 py-1 ${i % 2 ? "bg-slate-50" : ""}`}>
                             <span className="w-32 shrink-0 font-mono text-xs text-slate-500">{fmt(e.at)}</span>
                             <span className="shrink-0 text-xs">{e.kind === "stock" ? "📦" : e.kind === "delivery" ? "🚚" : "📝"}</span>
                             <span className="min-w-0 flex-1">{describe(e)}</span>
