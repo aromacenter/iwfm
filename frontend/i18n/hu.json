@@ -488,6 +488,8 @@
     "minPreviewRent": "minimum alatt: a bérleti díj kerül felszámításra",
     "minPreviewOk": "a minimum teljesül",
     "minPreviewFallback": "(a szerződésen nincs külön minimum-alatti ár, a szerződéses adagár megy)",
+    "noteKgWarn": "A megjegyzésbe írt kávémennyiség NEM kerül a partner készletébe és a számlára. Az átadott kávét a kávé sorának „Átadott kávé” mezőjébe írd (kg) — onnan könyvelődik és a bizonylatra is felkerül.",
+    "detailNote": "Megjegyzés (szabad szöveg, nem könyvel)",
     "summaryHint": "A szerződéses tételeket (bérleti díj, minimum-különbözet) a mentés automatikusan hozzászámolja — a végösszeg a bizonylaton pontos.",
     "debtLeft": "Tartozás: {amount} Ft",
     "debtLeftHint": "Az elszámoláskor nem a teljes összeg lett kifizetve — a maradék a partner nyitott egyenlegét növeli.",

@@ -488,6 +488,8 @@
     "minPreviewRent": "below minimum: the rental fee is charged",
     "minPreviewOk": "minimum met",
     "minPreviewFallback": "(no separate below-minimum price on the contract, the contract portion price applies)",
+    "noteKgWarn": "Coffee written in the note is NOT booked to the partner's stock or the invoice. Enter handed-over coffee in the coffee row's “Handed over” field (kg) — that is what gets booked and printed on the receipt.",
+    "detailNote": "Note (free text, not booked)",
     "summaryHint": "Contract items (rent fee, minimum shortfall) are added automatically on save — the receipt shows the exact total.",
     "debtLeft": "Debt: {amount} Ft",
     "debtLeftHint": "The settlement was not paid in full — the remainder increases the partner's outstanding balance.",

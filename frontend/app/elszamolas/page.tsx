@@ -2998,6 +2998,10 @@ export default function ElszamolasPage() {
                   </p>
                 );
               })()}
+              {/* 204. kör: a megjegyzésbe írt kávé-kg nem könyvel semmit — figyelmeztetés, ha az Átadott kávé mező üres */}
+              {/\d+([.,]\d+)?\s*kg/i.test(note) && !stockRows.some((sr) => sr.is_consignment && Number(handovers[sr.product_id]?.qty) > 0) && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">⚠ {t("cons.noteKgWarn")}</p>
+              )}
               <p className="text-xs text-slate-400">{exactReady ? t("cons.summaryHintExact") : t("cons.summaryHint")}</p>
             </div>
           )}
@@ -3838,7 +3842,7 @@ export default function ElszamolasPage() {
               </div>
               {(s.late_fee_pct || s.note) && (
                 <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 whitespace-pre-line">
-                  {s.late_fee_pct ? `${t("cons.detailLateFee", { pct: s.late_fee_pct })}\n` : ""}{s.note ?? ""}
+                  {s.late_fee_pct ? `${t("cons.detailLateFee", { pct: s.late_fee_pct })}\n` : ""}{s.note ? `${t("cons.detailNote")}: ${s.note}` : ""}
                 </p>
               )}
               {detail.loading ? (
