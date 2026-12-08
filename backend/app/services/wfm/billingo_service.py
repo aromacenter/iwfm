@@ -385,9 +385,9 @@ async def settlement_invoice_comment(
                 )
             ).scalars().all()
             for hl in handed:
-                portions = round(hl.consumed_qty * ac.invoice_norma)
+                portions = round(hl.portions * ac.invoice_norma)
                 parts.append(
-                    f"Az átadott {hl.consumed_qty:g} kg kávéból {portions} adag"
+                    f"Az átadott {hl.portions:g} kg kávéból {portions} adag"
                     " kávé készíthető."
                 )
     machines = (

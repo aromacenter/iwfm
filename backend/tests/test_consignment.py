@@ -112,7 +112,9 @@ async def test_settlement_flow(client, manager):
     listed = (await client.get("/api/settlements", headers=mgr)).json()
     assert len(listed) == 1 and listed[0]["partner_name"] == "Kávézó Bt."
     detail = (await client.get(f"/api/settlements/{body['id']}", headers=mgr)).json()
-    assert len(detail["lines"]) == 1
+    # 204. kör: a feltöltéssel bevitt kávé 0 Ft-os tájékoztató sora is a tételek közt van
+    assert len([ln for ln in detail["lines"] if ln["amount_net"] > 0]) == 1
+    assert any(ln["amount_net"] == 0 and "átadva" in ln["product_name"] for ln in detail["lines"])
 
 
 async def test_settlement_bad_payment_rejected(client, manager):

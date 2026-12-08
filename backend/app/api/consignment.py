@@ -2437,7 +2437,9 @@ async def _create_settlement_impl(
                     settlement_id=settlement.id,
                     product_id=product.id,
                     product_name=f"{product.name} (utólagos adagelszámolásra átadva)",
-                    previous_qty=0.0, physical_qty=0.0, consumed_qty=h.quantity,
+                    # consumed_qty=0: az átadás NEM fogyás — a fogyás-statisztikák (esedékesség,
+                    # fogyás-riasztás, asszisztens) nem számolhatják bele; a kg a portions-ban
+                    previous_qty=0.0, physical_qty=0.0, consumed_qty=0.0,
                     portions=h.quantity,
                     counter_portions=None,
                     price_per_portion=0.0,
@@ -2478,6 +2480,44 @@ async def _create_settlement_impl(
             ))
         if h.unit_cost is not None:
             product.purchase_price = h.unit_cost
+
+    # 204. kör: az előző elszámolás óta a „Feltöltés” gombbal (elszámolás nélkül) a
+    # partnerhez bevitt bizományos kávé is 0 Ft-os tájékoztató sorként a bizonylatra és
+    # a számlára kerül (dátummal) — így nem fordulhat elő, hogy „ment be kávé, de nincs
+    # nyoma a számlán”. A mozgást NEM kötjük az elszámoláshoz (a törlés-visszaállítás a
+    # kötött mozgásokat fordítja vissza); az időablak (előző elszámolás óta) garantálja,
+    # hogy minden feltöltés pontosan egyszer kerül bizonylatra.
+    _prev_at = (
+        await db.execute(
+            select(sa_func.max(Settlement.created_at)).where(
+                Settlement.partner_id == partner.id, Settlement.id != settlement.id
+            )
+        )
+    ).scalar_one_or_none()
+    _mv_q = select(StockMovement).where(
+        StockMovement.partner_id == partner.id,
+        StockMovement.action == "replenish",
+        StockMovement.settlement_id.is_(None),
+        StockMovement.quantity_delta > 0,
+    )
+    if _prev_at is not None:
+        _mv_q = _mv_q.where(StockMovement.created_at > _prev_at)
+    for mv in (await db.execute(_mv_q.order_by(StockMovement.created_at))).scalars().all():
+        _prod = (await db.execute(select(Product).where(Product.id == mv.product_id))).scalar_one_or_none()
+        if _prod is None or not _prod.is_consignment:
+            continue
+        _day = mv.created_at.strftime("%Y.%m.%d.") if mv.created_at else ""
+        db.add(SettlementLine(
+            settlement_id=settlement.id,
+            product_id=_prod.id,
+            product_name=f"{_prod.name} (utólagos adagelszámolásra átadva — feltöltés {_day})".strip(),
+            previous_qty=0.0, physical_qty=0.0, consumed_qty=0.0,  # nem fogyás
+            portions=mv.quantity_delta,
+            counter_portions=None,
+            price_per_portion=0.0,
+            vat_percent=_prod.vat_percent,
+            amount_net=0.0,
+        ))
 
     # Nyitott szállítólevelek betöltése: a korábban (elszámolás nélkül)
     # kiszállított áru itt számlázódik ki, SZL-hivatkozással.
@@ -2898,6 +2938,10 @@ async def bulk_delete_settlements(
         for line in lines:
             if line.product_id is None or line.consumed_qty <= 0:
                 continue  # törölt termék fogyása nem állítható vissza
+            if line.amount_net == 0 and line.price_per_portion == 0 and "átadva" in line.product_name:
+                # 204. kör: a 0 Ft-os „átadva” tájékoztató sor NEM fogyás (átadott/feltöltött
+                # kávé) — visszaállítani nincs mit; a készlet-növekedés mozgása megmarad
+                continue
             stock = (
                 await db.execute(
                     select(PartnerStock).where(
@@ -3840,6 +3884,81 @@ async def invoice_settlement(
     await db.commit()
     await _cashbook_autopush(db, s)  # könyvelési feladás (best-effort)
     return _settlement_out(s, partner.name)
+
+
+class TimelineEventOut(BaseModel):
+    at: datetime
+    kind: str  # audit | stock | delivery
+    action: str
+    actor: str | None = None
+    entity_type: str | None = None
+    entity_id: str | None = None
+    detail: dict | None = None
+    text: str | None = None
+
+
+class SettlementTimelineOut(BaseModel):
+    events: list[TimelineEventOut]
+    delivery_notes: list[str]
+
+
+@settlements_router.get("/{settlement_id}/timeline", response_model=SettlementTimelineOut)
+async def settlement_timeline(
+    settlement_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_perm("settlements")),
+):
+    """204. kör: mi történt az elszámolással és ki csinálta — a napló eseményei
+    (rögzítés, kézi átírás, felár, számla, sztornó, e-mail, aláírás, fizetés, kassza),
+    a hozzá kötött készletmozgások (átvett/eladott/feltöltött áru) és a benne
+    kiszámlázott szállítólevelek, időrendben."""
+    from app.models import AuditEvent, DeliveryNote
+
+    s = await _get_settlement_or_404(db, settlement_id)
+    events: list[TimelineEventOut] = []
+    user_names: dict = {}
+
+    async def _name(uid) -> str | None:
+        if uid is None:
+            return None
+        if uid not in user_names:
+            u = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
+            user_names[uid] = (u.display_name if u else None)
+        return user_names[uid]
+
+    audits = (
+        await db.execute(
+            select(AuditEvent)
+            .where(AuditEvent.entity_type == "settlement", AuditEvent.entity_id == str(s.id))
+            .order_by(AuditEvent.created_at)
+        )
+    ).scalars().all()
+    for a in audits:
+        events.append(TimelineEventOut(
+            at=a.created_at, kind="audit", action=a.action, actor=await _name(a.actor_user_id),
+            entity_type=a.entity_type, entity_id=a.entity_id, detail=a.detail,
+        ))
+    moves = (
+        await db.execute(
+            select(StockMovement, Product.name, Product.unit)
+            .join(Product, Product.id == StockMovement.product_id)
+            .where(StockMovement.settlement_id == s.id)
+            .order_by(StockMovement.created_at)
+        )
+    ).all()
+    for mv, pname, unit in moves:
+        events.append(TimelineEventOut(
+            at=mv.created_at, kind="stock", action=f"stock.{mv.action}", actor=await _name(mv.actor_user_id),
+            detail={"product": pname, "delta": mv.quantity_delta, "unit": unit, "note": mv.note, "unit_cost": mv.unit_cost},
+            text=f"{pname}: {mv.quantity_delta:+g} {unit}" + (f" — {mv.note}" if mv.note else ""),
+        ))
+    notes = (
+        await db.execute(select(DeliveryNote).where(DeliveryNote.settlement_id == s.id).order_by(DeliveryNote.created_at))
+    ).scalars().all()
+    for dn in notes:
+        events.append(TimelineEventOut(at=dn.created_at, kind="delivery", action="delivery.settled", detail={"serial": dn.serial}, text=dn.serial))
+    events.sort(key=lambda e: e.at)
+    return SettlementTimelineOut(events=events, delivery_notes=[dn.serial for dn in notes])
 
 
 @settlements_router.get("/{settlement_id}/invoice-pdf")

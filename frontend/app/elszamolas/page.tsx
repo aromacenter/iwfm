@@ -15,6 +15,7 @@ import SearchSelect from "@/components/SearchSelect";
 import { FLUSH_EVENT, notifyQueueChanged } from "@/lib/offline";
 import SignatureCanvas from "@/components/SignatureCanvas";
 import { api, printFile, ApiError, downloadFile, errorMessage } from "@/lib/api";
+import { describeAudit } from "@/lib/auditText";
 import { COMPANIES, COMPANY_CHIP, COMPANY_SHORT } from "@/lib/companies";
 import { useT } from "@/lib/i18n";
 import { usePerms } from "@/lib/perms";
@@ -89,6 +90,53 @@ interface Settlement {
   created_at: string;
   cashbook_status: string | null; // sent | paid_sent | error
   cashbook_sent_at: string | null;
+  lines?: SettlementLineRow[] | null;
+  machines?: SettlementMachineRow[] | null;
+  late_fee_pct?: number | null;
+  note?: string | null;
+  invoice_emails?: string | null;
+  payment_status?: string;
+  due_date?: string | null;
+  paid_at?: string | null;
+}
+
+interface SettlementLineRow {
+  product_id: string | null;
+  product_name: string;
+  previous_qty: number;
+  physical_qty: number;
+  consumed_qty: number;
+  portions: number;
+  price_per_portion: number;
+  vat_percent: number;
+  amount_net: number;
+  amount_gross: number;
+}
+
+interface SettlementMachineRow {
+  asset_id: string | null;
+  barcode: string;
+  asset_name: string;
+  product_name?: string | null;
+  prev_counter: number;
+  new_counter: number;
+  service_portions: number;
+  discount_pct: number;
+  portions_billed: number;
+  price_per_portion: number;
+  amount_net: number;
+  counters_detail?: { prev: number; new: number; portions: number; name?: string | null }[] | null;
+}
+
+interface TimelineEvent {
+  at: string;
+  kind: "audit" | "stock" | "delivery";
+  action: string;
+  actor: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
+  detail: Record<string, unknown> | null;
+  text: string | null;
 }
 
 interface PartnerPrice {
@@ -355,6 +403,21 @@ export default function ElszamolasPage() {
     created_at: string;
   }[]>([]);
   const [signing, setSigning] = useState<Settlement | null>(null);
+  // 204. kör: kész elszámolás részletei (tételek, gépek, idővonal: ki mit csinált)
+  const [detail, setDetail] = useState<{ s: Settlement; events: TimelineEvent[]; loading: boolean } | null>(null);
+  async function openDetail(s: Settlement) {
+    setDetail({ s, events: [], loading: true });
+    try {
+      const [full, tl] = await Promise.all([
+        api.get<Settlement>(`/api/settlements/${s.id}`),
+        api.get<{ events: TimelineEvent[] }>(`/api/settlements/${s.id}/timeline`),
+      ]);
+      setDetail({ s: { ...s, ...full }, events: tl.events, loading: false });
+    } catch (err) {
+      toast(errorMessage(err), "error");
+      setDetail(null);
+    }
+  }
   const [signature, setSignature] = useState<string | null>(null);
   const [signEmail, setSignEmail] = useState("");
   const [signName, setSignName] = useState("");  // az aláíró kötelező neve
@@ -3007,7 +3070,9 @@ export default function ElszamolasPage() {
                   </td>
                   )}
                   <td className="px-4 py-3 whitespace-nowrap">
-                    {fmt(s.created_at)}
+                    <button type="button" onClick={() => void openDetail(s)} title={t("cons.detailOpen")} className="font-medium text-indigo-700 hover:underline">
+                      🔍 {fmt(s.created_at)}
+                    </button>
                     <div className="text-xs text-slate-400">
                       {s.previous_at
                         ? t("cons.prevSettlementAt", { date: fmt(s.previous_at) })
@@ -3719,6 +3784,125 @@ export default function ElszamolasPage() {
         </div>
       )}
 
+      {detail && (() => {
+        const s = detail.s;
+        const lines = s.lines ?? [];
+        const machines = s.machines ?? [];
+        const isInfo = (l: SettlementLineRow) => l.amount_net === 0 && l.product_name.includes("átadva");
+        const isContract = (l: SettlementLineRow) => l.product_id === null;
+        const fmtQ = (n: number) => n.toLocaleString("hu-HU", { maximumFractionDigits: 2 });
+        const describe = (e: TimelineEvent) => {
+          if (e.kind !== "audit") return e.text ?? e.action;
+          const d = describeAudit({ action: e.action, entity_type: e.entity_type ?? "settlement", entity_id: e.entity_id, detail: e.detail }, lang === "hu" ? "hu" : "en");
+          const key = `cons.tl.${e.action.replace(/\./g, "_")}`;
+          const label = t(key) !== key ? t(key) : e.action;
+          return d.generic ? `${label}${d.rest.length ? " — " + d.rest.join(", ") : ""}` : `${d.text}${d.rest.length ? " — " + d.rest.join(", ") : ""}`;
+        };
+        return (
+          <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={() => setDetail(null)}>
+            <div className="relative my-8 w-full max-w-4xl space-y-4 rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+              <button type="button" onClick={() => setDetail(null)} aria-label={t("common.close")} className="absolute right-2.5 top-2.5 z-10 rounded-lg px-2 py-0.5 text-lg leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+              <div>
+                <h2 className="text-lg font-semibold">{t("cons.detailTitle", { date: fmt(s.created_at) })}</h2>
+                <p className="text-sm text-slate-500">
+                  {s.partner_name} · {t("cons.detailBy", { name: s.settled_by_name })} · {t(`cons.payments.${s.payment_method}`)}
+                  {s.invoicing_company ? ` · ${COMPANY_SHORT[s.invoicing_company]}` : ""}
+                  {s.no_vat ? ` · ${t("cons.detailNoVat")}` : ""}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+                <div className="rounded-xl bg-slate-50 p-3"><div className="text-xs text-slate-500">{t("cons.amountNet")}</div><div className="font-semibold">{ft(s.total_net)}</div></div>
+                <div className="rounded-xl bg-slate-50 p-3"><div className="text-xs text-slate-500">{t("cons.detailGross")}</div><div className="font-semibold">{ft(s.total_gross)}{s.rounding_adjust ? <span className="ml-1 text-xs font-normal text-slate-400">({t("cons.detailRounding")} {s.rounding_adjust > 0 ? "+" : ""}{s.rounding_adjust} Ft)</span> : null}</div></div>
+                <div className="rounded-xl bg-slate-50 p-3"><div className="text-xs text-slate-500">{t("cons.debt")} / {t("cons.paidAmount")}</div><div className="font-semibold">{ft(s.debt_before ?? 0)} / {s.paid_amount != null ? ft(s.paid_amount) : "—"}</div></div>
+                <div className="rounded-xl bg-slate-50 p-3"><div className="text-xs text-slate-500">{t("cons.detailInvoice")}</div><div className="font-semibold">
+                  {s.billingo_document_number ?? (s.invoiced ? "✓" : "—")}
+                  {s.storno_document_number ? <span className="ml-1 text-xs font-normal text-rose-600">✖ {s.storno_document_number}</span> : null}
+                  {s.payment_status && s.payment_status !== "none" ? <span className="ml-1 text-xs font-normal text-slate-500">· {s.payment_status}</span> : null}
+                </div></div>
+              </div>
+              {(s.late_fee_pct || s.note) && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 whitespace-pre-line">
+                  {s.late_fee_pct ? `${t("cons.detailLateFee", { pct: s.late_fee_pct })}\n` : ""}{s.note ?? ""}
+                </p>
+              )}
+              {detail.loading ? (
+                <p className="text-sm text-slate-400">{t("common.loading")}</p>
+              ) : (
+                <>
+                  {machines.length > 0 && (
+                    <div>
+                      <h3 className="mb-1 text-xs font-semibold uppercase text-slate-400">{t("cons.detailMachines")}</h3>
+                      <div className="overflow-x-auto rounded-xl border border-slate-200">
+                        <table className="w-full text-sm">
+                          <thead><tr className="bg-slate-50 text-left text-xs uppercase text-slate-500">
+                            <th className="px-3 py-1.5">{t("cons.detailMachine")}</th><th className="px-3 py-1.5 text-right">{t("cons.detailCounter")}</th><th className="px-3 py-1.5 text-right">{t("cons.detailService")}</th><th className="px-3 py-1.5 text-right">{t("cons.detailBilled")}</th><th className="px-3 py-1.5 text-right">{t("cons.pricePerPortion")}</th><th className="px-3 py-1.5 text-right">{t("cons.amountNet")}</th>
+                          </tr></thead>
+                          <tbody>
+                            {machines.map((m, i) => (
+                              <tr key={i} className="border-t border-slate-100">
+                                <td className="px-3 py-1.5">{m.asset_name} <span className="font-mono text-xs text-slate-400">{m.barcode}</span>{m.product_name ? <div className="text-xs text-slate-500">{m.product_name}</div> : null}</td>
+                                <td className="px-3 py-1.5 text-right font-mono">{m.prev_counter} → {m.new_counter}{m.counters_detail && m.counters_detail.length > 1 ? <div className="text-xs text-slate-400">{m.counters_detail.map((c, j) => `${c.name ?? j + 1}: ${c.prev}→${c.new}`).join(" · ")}</div> : null}</td>
+                                <td className="px-3 py-1.5 text-right">{m.service_portions}</td>
+                                <td className="px-3 py-1.5 text-right font-medium">{fmtQ(m.portions_billed)}</td>
+                                <td className="px-3 py-1.5 text-right">{m.price_per_portion} Ft</td>
+                                <td className="px-3 py-1.5 text-right">{ft(m.amount_net)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                  <div>
+                    <h3 className="mb-1 text-xs font-semibold uppercase text-slate-400">{t("cons.detailLines")}</h3>
+                    {lines.length === 0 ? <p className="text-sm text-slate-400">—</p> : (
+                      <div className="overflow-x-auto rounded-xl border border-slate-200">
+                        <table className="w-full text-sm">
+                          <thead><tr className="bg-slate-50 text-left text-xs uppercase text-slate-500">
+                            <th className="px-3 py-1.5">{t("cons.detailProduct")}</th><th className="px-3 py-1.5 text-right">{t("cons.detailQty")}</th><th className="px-3 py-1.5 text-right">{t("cons.detailUnitPrice")}</th><th className="px-3 py-1.5 text-right">{t("cons.amountNet")}</th><th className="px-3 py-1.5 text-right">{t("cons.detailGross")}</th>
+                          </tr></thead>
+                          <tbody>
+                            {lines.map((l, i) => (
+                              <tr key={i} className={`border-t border-slate-100 ${isInfo(l) ? "bg-sky-50 text-sky-900" : isContract(l) ? "bg-amber-50" : ""}`}>
+                                <td className="px-3 py-1.5">{isInfo(l) ? "📦 " : isContract(l) ? "📄 " : ""}{l.product_name}{l.consumed_qty > 0 && !isInfo(l) && l.previous_qty + l.physical_qty > 0 ? <div className="text-xs text-slate-500">{t("cons.detailStockLine", { prev: fmtQ(l.previous_qty), phys: fmtQ(l.physical_qty), used: fmtQ(l.consumed_qty) })}</div> : null}</td>
+                                <td className="px-3 py-1.5 text-right">{fmtQ(l.portions)}</td>
+                                <td className="px-3 py-1.5 text-right">{l.price_per_portion ? `${l.price_per_portion} Ft` : "—"}</td>
+                                <td className="px-3 py-1.5 text-right">{ft(l.amount_net)}</td>
+                                <td className="px-3 py-1.5 text-right">{ft(l.amount_gross)}<span className="ml-1 text-xs text-slate-400">{l.vat_percent}%</span></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    <p className="mt-1 text-xs text-slate-400">{t("cons.detailLegend")}</p>
+                  </div>
+                  <div>
+                    <h3 className="mb-1 text-xs font-semibold uppercase text-slate-400">{t("cons.detailTimeline")}</h3>
+                    {detail.events.length === 0 ? <p className="text-sm text-slate-400">{t("cons.detailNoEvents")}</p> : (
+                      <ol className="space-y-1 text-sm">
+                        {detail.events.map((e, i) => (
+                          <li key={i} className="flex flex-wrap items-baseline gap-x-2 rounded-lg px-2 py-1 odd:bg-slate-50">
+                            <span className="w-32 shrink-0 font-mono text-xs text-slate-500">{fmt(e.at)}</span>
+                            <span className="shrink-0 text-xs">{e.kind === "stock" ? "📦" : e.kind === "delivery" ? "🚚" : "📝"}</span>
+                            <span className="min-w-0 flex-1">{describe(e)}</span>
+                            <span className="shrink-0 text-xs text-slate-500">{e.actor ?? ""}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                </>
+              )}
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <button type="button" onClick={() => downloadReceipt(s)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100">📄 {t("cons.receiptPdf")}</button>
+                {s.billingo_document_id && <button type="button" onClick={() => void openInvoiceLink(s.id)} className="rounded-lg border border-emerald-300 px-3 py-1.5 text-sm text-emerald-700 hover:bg-emerald-50">🔗 {t("cons.detailInvoice")}</button>}
+                <button type="button" onClick={() => setDetail(null)} className="rounded-lg bg-slate-800 px-4 py-1.5 text-sm font-medium text-white">{t("common.close")}</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       <PartnerInfo partnerId={infoPartner} onClose={() => setInfoPartner(null)} />
     </AppShell>
   );
