@@ -100,6 +100,7 @@ interface Asset {
   notes: string | null;
   movements?: Movement[];
   service_history?: ServiceEntry[]; // 173. kör: átvételek + munkalapok
+  service_task?: { task_id: string; worksheet_serial: string; status: string; assignee: string | null; technician: string | null; external: boolean; created_at: string | null; completed_at: string | null } | null; // 207. kör
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -271,6 +272,18 @@ export default function GepekPage() {
     setAssistantContext({ page: "Gépek", selected_machines: labels });
     return () => setAssistantContext(null);
   }, [assets, selected]);
+
+  // 207. kör: szervizről vissza raktárba (ha a munkalap lezárult, ez magától megtörténik)
+  async function backToStock(a: Asset) {
+    if (!(await confirm(t("inv.backToStockConfirm", { name: a.name, barcode: a.barcode })))) return;
+    try {
+      await api.patch(`/api/assets/${a.id}`, { status: "in_stock" });
+      toast(t("inv.backToStockDone"), "success");
+      loadAssets();
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  }
 
   const loadPartners = useCallback(() => {
     api.get<Partner[]>("/api/partners").then(setPartners).catch(() => {});
@@ -959,7 +972,25 @@ export default function GepekPage() {
                         a.partner_name ?? <span className="text-slate-300">—</span>
                       )}
                     </div>
-                    {a.location_type && <div className="text-xs text-slate-400">{t(`inv.loc_${a.location_type}`)}</div>}
+                    {a.location_type && a.location_type !== "service" && <div className="text-xs text-slate-400">{t(`inv.loc_${a.location_type}`)}</div>}
+                    {a.status === "maintenance" && (
+                      // 207. kör: kinél van a gép, melyik munkalapon — a feladatra kattintva nyílik
+                      <div className="mt-0.5 text-xs">
+                        {a.service_task ? (
+                          <Link href={`/feladatok?task=${a.service_task.task_id}`} className="inline-flex flex-wrap items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 hover:underline" title={t("inv.serviceOpenTask")}>
+                            🔧 {t("inv.loc_service")} · {a.service_task.technician || a.service_task.assignee || "—"} · <span className="font-mono">{a.service_task.worksheet_serial}</span>
+                            <span className={`rounded px-1 ${a.service_task.status === "done" ? "bg-emerald-100 text-emerald-800" : "bg-amber-200 text-amber-900"}`}>{a.service_task.status === "done" ? t("inv.serviceDone") : t("inv.serviceOpen")}</span>
+                          </Link>
+                        ) : (
+                          <span className="text-slate-400">🔧 {t("inv.loc_service")} · {t("inv.serviceNoTask")}</span>
+                        )}
+                        {(!a.service_task || a.service_task.status === "done") && (
+                          <button type="button" onClick={() => void backToStock(a)} className="ml-1 rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100" title={t("inv.backToStockHint")}>
+                            📦 {t("inv.backToStock")}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="tabular-nums font-medium">{a.counter ?? "—"}</div>

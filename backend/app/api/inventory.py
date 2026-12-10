@@ -844,6 +844,9 @@ class AssetOut(BaseModel):
     movements: list[MovementOut] | None = None
     # 173. kör (5dfe9c67): szerviztörténet — átvételek és munkalapok (ki, mikor, mit)
     service_history: list[dict] | None = None
+    # 207. kör: szervizen lévő gépnél a hozzá tartozó (legutóbbi) feladat/munkalap —
+    # kinél van, melyik munkalapon, nyitott-e (a Gépek oldal linkeli)
+    service_task: dict | None = None
 
 
 def _derived_location(a: Asset) -> str:
@@ -878,8 +881,48 @@ def _with_protocol(out: AssetOut, proto, sent: list[str]) -> AssetOut:
     return out
 
 
-def _asset_out(a: Asset, partner_name: str | None = None) -> AssetOut:
+async def _service_tasks(db: AsyncSession, assets: list[Asset]) -> dict:
+    """207. kör: a szervizen (maintenance) lévő gépekhez a legutóbbi munkalapos feladat:
+    {asset_id: {task_id, worksheet_serial, status, assignee, technician, external, created_at,
+    completed_at}} — a Gépek oldal ebből mutatja, kinél van a gép és linkeli a feladatot."""
+    from app.models import Employee, Task, Worksheet
+
+    ids = [a.id for a in assets if a.status == "maintenance"]
+    if not ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(Worksheet, Task)
+            .join(Task, Task.id == Worksheet.task_id)
+            .where(Worksheet.asset_id.in_(ids))
+            .order_by(Task.created_at.desc())
+        )
+    ).all()
+    emp_ids = {t.employee_id for _w, t in rows if t.employee_id}
+    emp_names: dict = {}
+    if emp_ids:
+        for e in (await db.execute(select(Employee).where(Employee.id.in_(emp_ids)))).scalars():
+            emp_names[e.id] = f"{e.last_name} {e.first_name}".strip()
+    out: dict = {}
+    for w, t in rows:
+        if w.asset_id in out:
+            continue  # a legutóbbi (created_at desc) nyer
+        out[w.asset_id] = {
+            "task_id": str(t.id),
+            "worksheet_serial": w.serial,
+            "status": t.status,
+            "assignee": emp_names.get(t.employee_id),
+            "technician": t.technician_name,
+            "external": bool(w.external_service),
+            "created_at": t.created_at.isoformat() if t.created_at else None,
+            "completed_at": t.completed_at.isoformat() if t.completed_at else None,
+        }
+    return out
+
+
+def _asset_out(a: Asset, partner_name: str | None = None, service_task: dict | None = None) -> AssetOut:
     return AssetOut(
+        service_task=service_task,
         id=str(a.id),
         barcode=a.barcode,
         name=a.name,
@@ -1007,7 +1050,8 @@ async def list_assets(
 
     assets = list((await db.execute(query.limit(1000))).scalars())
     names = await _partner_names(db, {a.partner_id for a in assets})
-    return [_asset_out(a, names.get(a.partner_id)) for a in assets]
+    svc = await _service_tasks(db, assets)
+    return [_asset_out(a, names.get(a.partner_id), svc.get(a.id)) for a in assets]
 
 
 class TypeDefaultsOut(BaseModel):

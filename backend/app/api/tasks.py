@@ -1528,6 +1528,8 @@ async def update_task(
     # Elvegzes pillanatkepe: ki es mikor zarta le (ujranyitasnal torlodik).
     if data.get("status") == "done" and task.completed_at is None:
         task.completed_at = datetime.now(UTC)
+    if data.get("status") == "done":
+        await _release_asset_after_service(db, task, actor, request)
         task.completed_by_name = actor.display_name
         from app.api.worktime import stop_timers_for_task
         await stop_timers_for_task(db, task.id)
@@ -2213,6 +2215,30 @@ async def my_tasks(
     return out
 
 
+async def _release_asset_after_service(db: AsyncSession, task: Task, actor: User, request: Request) -> None:
+    """207. kör (jegyek 57380b49/5ac1f6e0): a szervizes (gépcserés) munkalap lezárásakor a
+    hozzá tartozó, SZERVIZEN lévő gép magától visszakerül raktárra — így azonnal kihelyezhető
+    cseregépként. Naplózva; a mozgástörténetbe is bekerül."""
+    ws = await _get_worksheet(db, task.id)
+    if ws is None or ws.asset_id is None:
+        return
+    asset = (await db.execute(select(Asset).where(Asset.id == ws.asset_id))).scalar_one_or_none()
+    if asset is None or asset.status != "maintenance":
+        return
+    asset.status = "in_stock"
+    asset.partner_id = None
+    from app.models import AssetMovement
+
+    db.add(AssetMovement(
+        asset_id=asset.id, action="status", actor_user_id=actor.id,
+        detail=f"Szerviz kész ({ws.serial}) — vissza raktárba",
+    ))
+    await record_audit(
+        db, actor=actor, action="asset.service_done", entity_type="asset", entity_id=asset.barcode,
+        detail={"worksheet": ws.serial, "task": str(task.id)}, request=request,
+    )
+
+
 async def _own_task_or_404(db: AsyncSession, emp: Employee, task_id: str) -> Task:
     """A feladat gazdája VAGY segítője (136. kör) — más: 404, mintha nem létezne."""
     from app.services.wfm.task_team import is_member
@@ -2731,6 +2757,7 @@ async def my_status(
         task.completed_by_name = user.display_name
         from app.api.worktime import stop_timers_for_task
         await stop_timers_for_task(db, task.id)
+        await _release_asset_after_service(db, task, user, request)
     else:
         task.completed_at = None
         task.completed_by_name = None
