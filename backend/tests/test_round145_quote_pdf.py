@@ -79,7 +79,7 @@ async def test_official_quote_pdf_po_and_references(client, admin, manager, monk
 
     sent: list = []
 
-    async def fake_send(smtp, to, subject, body):
+    async def fake_send(smtp, to, subject, body, **_kw):
         sent.append((to, subject, body))
         return True
 

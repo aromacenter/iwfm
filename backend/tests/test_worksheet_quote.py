@@ -120,7 +120,7 @@ async def test_quote_flow_and_price_hiding(client, admin, manager, monkeypatch):
     # e-mail küldés elfogása
     sent: list[dict] = []
 
-    async def fake_send(smtp, to, subject, body, attachments=None):
+    async def fake_send(smtp, to, subject, body, attachments=None, **_kw):
         sent.append({"to": to, "subject": subject, "body": body})
         return True
 
@@ -217,7 +217,7 @@ async def test_quote_decline_with_survey_fee(client, admin, manager, monkeypatch
 
     sent: list[dict] = []
 
-    async def fake_send(smtp, to, subject, body, attachments=None):
+    async def fake_send(smtp, to, subject, body, attachments=None, **_kw):
         sent.append({"body": body})
         return True
 
@@ -339,7 +339,7 @@ async def test_options_locked_after_decision(client, admin, manager, monkeypatch
         headers=mgr,
     )
 
-    async def fake_send(smtp, to, subject, body, attachments=None):
+    async def fake_send(smtp, to, subject, body, attachments=None, **_kw):
         fake_send.body = body
         return True
 

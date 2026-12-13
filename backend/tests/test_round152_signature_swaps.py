@@ -25,7 +25,7 @@ def _fake_mail(monkeypatch):
 
     sent: list = []
 
-    async def fake_send(smtp, to, subject, body):
+    async def fake_send(smtp, to, subject, body, **_kw):
         sent.append((to, subject, body))
         return True
 

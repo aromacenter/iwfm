@@ -42,7 +42,7 @@ async def _prepare(client, mgr, monkeypatch, barcode="HND-1"):
     )
 
     # elhozás (e-mail elfogva)
-    async def fake_send(smtp, to, subject, body, attachments=None):
+    async def fake_send(smtp, to, subject, body, attachments=None, **_kw):
         return True
 
     async def fake_smtp(db):

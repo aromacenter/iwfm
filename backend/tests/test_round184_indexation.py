@@ -139,7 +139,7 @@ async def test_notice_letters_per_partner(client, admin, monkeypatch):
 
     sent: list[tuple[str, str, str]] = []
 
-    async def fake_send(config, to, subject, body, attachments=None, html=None):
+    async def fake_send(config, to, subject, body, attachments=None, html=None, **_kw):
         sent.append((to, subject, body))
         return True
 

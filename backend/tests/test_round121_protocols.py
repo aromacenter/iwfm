@@ -90,7 +90,7 @@ async def test_protocol_email_send(client, manager, monkeypatch):
 
     sent: list = []
 
-    async def fake_send(config, to, subject, body, attachments=None):
+    async def fake_send(config, to, subject, body, attachments=None, **_kw):
         sent.append({"to": to, "subject": subject, "att": [a[0] for a in (attachments or [])]})
         return True
 

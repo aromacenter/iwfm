@@ -209,7 +209,7 @@ async def test_portal_link_send_email(client, manager, monkeypatch):
     assert res.status_code == 422 and res.json()["detail"]["code"] == "email.not_configured"
     sent: list = []
 
-    async def fake_send(config, to, subject, body, attachments=None):
+    async def fake_send(config, to, subject, body, attachments=None, **_kw):
         sent.append((to, subject, body))
         return True
 

@@ -107,7 +107,7 @@ async def test_run_event_note_and_email(client, admin, manager, monkeypatch):
     async def fake_load(db):
         return FakeConfig()
 
-    async def fake_send(config, to, subject, body, attachments=None):
+    async def fake_send(config, to, subject, body, attachments=None, **_kw):
         sent.append((to, subject, body))
 
     from app.services.wfm import email_service

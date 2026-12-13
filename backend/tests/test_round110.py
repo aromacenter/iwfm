@@ -80,7 +80,7 @@ async def test_quote_multiple_recipients_and_customer_remark_section(client, man
 
     sent: list[str] = []
 
-    async def fake_send(smtp, to, subject, body, attachments=None):
+    async def fake_send(smtp, to, subject, body, attachments=None, **_kw):
         sent.append(to)
         return True
 

@@ -34,7 +34,7 @@ def channels(monkeypatch):
     async def fake_smtp(db):
         return object() if state["smtp"] else None
 
-    async def fake_send_email(config, to, subject, body, attachments=None):
+    async def fake_send_email(config, to, subject, body, attachments=None, **_kw):
         state["sent"].append(("email", to, body))
         return True
 

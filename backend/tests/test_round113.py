@@ -260,7 +260,7 @@ async def test_on_site_intake_signed_pdf_and_email(client, manager, monkeypatch)
 
     sent: list = []
 
-    async def fake_send(config, to, subject, body, attachments=None):
+    async def fake_send(config, to, subject, body, attachments=None, **_kw):
         sent.append((to, subject, attachments))
         return True
 
