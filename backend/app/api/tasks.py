@@ -45,7 +45,7 @@ from app.models import (
 )
 from app.services.wfm.ai_assign import suggest_assignee
 from app.services.wfm.ai_service import generate_from_image
-from app.services.wfm.email_service import load_smtp_config, send_email
+from app.services.wfm.email_service import EmailRecipientsRefused, load_smtp_config, send_email
 from app.services.wfm.license import require_module
 from app.services.wfm.parts_service import UsedPartOut, used_parts_as_materials, used_parts_for_worksheet
 from app.services.wfm.worksheet_pdf import DEFAULT_CUSTOMER_FOOTER, build_worksheet_pdf
@@ -218,6 +218,9 @@ class WorksheetBody(BaseModel):
     hours_spent: float | None = Field(default=None, ge=0, le=1000)
     client_name: str | None = Field(default=None, max_length=256)
     client_location: str | None = Field(default=None, max_length=512)
+    # 208. kör: megrendelő / számlázási partner (utólag cég nevére kért számla);
+    # csak akkor nyúlunk hozzá, ha a kérésben szerepel a kulcs ("" / None = törlés).
+    billing_partner_id: str | None = None
     employee_signature: str | None = None
     client_signature: str | None = None
     # Az ügyfél-aláíráshoz KÖTELEZŐ begépelt név — új aláírás név nélkül 422.
@@ -260,6 +263,8 @@ class WorksheetOut(BaseModel):
     hours_spent: float | None
     client_name: str | None
     client_location: str | None
+    billing_partner_id: str | None = None  # 208. kör
+    billing_partner_name: str | None = None
     has_employee_signature: bool
     has_client_signature: bool
     client_signer_name: str | None = None
@@ -315,7 +320,7 @@ def _strip_price(rows: list[dict]) -> list[dict]:
 
 def _worksheet_out(
     ws: Worksheet, *, for_worker: bool = False, suggested_email: str | None = None,
-    used_parts: list[UsedPartOut] | None = None,
+    used_parts: list[UsedPartOut] | None = None, billing_partner_name: str | None = None,
 ) -> WorksheetOut:
     """A munkalap API-képe. ``for_worker=True`` (dolgozói/me-végpontok) esetén
     KSZ-munkalapon az ÜGYFÉLNEK szánt áraink (price_net) és az ügyfél-
@@ -345,6 +350,8 @@ def _worksheet_out(
         hours_spent=ws.hours_spent,
         client_name=ws.client_name,
         client_location=ws.client_location,
+        billing_partner_id=str(ws.billing_partner_id) if ws.billing_partner_id else None,
+        billing_partner_name=billing_partner_name,
         has_employee_signature=ws.employee_signature is not None,
         has_client_signature=ws.client_signature is not None,
         client_signer_name=ws.client_signer_name,
@@ -522,6 +529,31 @@ async def _intake_client_email(db: AsyncSession, ws: Worksheet) -> str | None:
     ).scalar_one_or_none()
 
 
+def _refused_detail(exc: EmailRecipientsRefused) -> dict:
+    """208. kör (a53cc3dd): a 'nézd meg az SMTP-t' helyett a valódi ok — a
+    címzett címe hibás (pl. hmail.com) — a felületre."""
+    addrs = ", ".join(exc.addresses)
+    return {
+        "code": "settings.email_recipient_refused",
+        "message": (
+            f"A levelezőszerver visszautasította a címzettet: {addrs} — a cím valószínűleg "
+            "elgépelt vagy nem létezik. Javítsd az ügyfél e-mail címét (átvételi elismervény / "
+            "partner), és küldd újra."
+        ),
+        "addresses": exc.addresses,
+    }
+
+
+async def _billing_partner(db: AsyncSession, ws: Worksheet) -> Partner | None:
+    """208. kör (2d2aea9c): a munkalapon kézzel megadott megrendelő / számlázási
+    partner — ha az ügyfél utólag cég nevére kér számlát."""
+    if ws.billing_partner_id is None:
+        return None
+    return (
+        await db.execute(select(Partner).where(Partner.id == ws.billing_partner_id))
+    ).scalar_one_or_none()
+
+
 def _merge_emails(*values: str | None) -> str:
     """Címlisták egyesítése duplikátum nélkül, vesszős listává (a küldő a
     vesszős listát minden címre kézbesíti)."""
@@ -543,6 +575,9 @@ async def _suggest_quote_email(db: AsyncSession, ws: Worksheet) -> str | None:
     elismervényén rögzített cím, végül a gép partnerének kapcsolattartói címe."""
     if ws.quote_email:
         return ws.quote_email
+    _bp = await _billing_partner(db, ws)  # 208. kör
+    if _bp is not None and _bp.contact_email:
+        return _bp.contact_email
     if ws.asset_id is None:
         return None
     # Tárgyi eszköz (saját) gépnél az ajánlatok a szerviz-postafiókra mennek
@@ -691,6 +726,19 @@ async def _upsert_worksheet(
     ws.hours_spent = body.hours_spent
     ws.client_name = (body.client_name or "").strip() or None
     ws.client_location = (body.client_location or "").strip() or None
+    # 208. kör: megrendelő / számlázási partner — csak vezetői mentésnél
+    if "billing_partner_id" in body.model_fields_set and not preserve_prices:
+        if body.billing_partner_id:
+            try:
+                _bp_id = uuid.UUID(body.billing_partner_id)
+            except ValueError:
+                raise HTTPException(status_code=422, detail={"code": "partner.not_found"})
+            _bp = (await db.execute(select(Partner).where(Partner.id == _bp_id))).scalar_one_or_none()
+            if _bp is None:
+                raise HTTPException(status_code=404, detail={"code": "partner.not_found"})
+            ws.billing_partner_id = _bp.id
+        else:
+            ws.billing_partner_id = None
     # Karbantartási díj: a MI ügyfél-árunk — KSZ-en a dolgozói (szervizes)
     # mentés nem nyúlhat hozzá, csak a képviselő állítja.
     worker_on_external = preserve_prices and ws.external_service
@@ -1264,6 +1312,22 @@ async def create_task(
             intake_uuid = uuid.UUID(body.intake_id)
         except ValueError:
             intake_uuid = None
+    # 208. kör (0c251826): egy átvételhez EGY munkalap — ha a Feladatok oldal az
+    # ?intake= paraméterrel újra megnyílt (frissítés, vissza-gomb), ne készüljön
+    # második KSZ ugyanarra az elismervényre.
+    if intake_uuid is not None:
+        _dup = (await db.execute(select(Task).where(Task.intake_id == intake_uuid))).scalars().first()
+        if _dup is not None:
+            _dup_ws = await _get_worksheet(db, _dup.id)
+            raise HTTPException(status_code=409, detail={
+                "code": "tasks.intake_has_task",
+                "message": (
+                    "Ehhez az átvételhez már van munkalap"
+                    + (f" ({_dup_ws.serial})" if _dup_ws else "")
+                    + " — nem állítható ki még egyszer."
+                ),
+                "task_id": str(_dup.id),
+            })
     task = Task(
         title=body.title.strip(),
         description=body.description,
@@ -1588,7 +1652,11 @@ async def get_task_worksheet(
     ws = await _get_worksheet(db, task.id)
     if ws is None:
         raise HTTPException(status_code=404, detail={"code": "worksheet.not_found"})
-    out = _worksheet_out(ws, suggested_email=await _suggest_quote_email(db, ws), used_parts=await _used_parts(db, ws))
+    _bp = await _billing_partner(db, ws)
+    out = _worksheet_out(
+        ws, suggested_email=await _suggest_quote_email(db, ws), used_parts=await _used_parts(db, ws),
+        billing_partner_name=_bp.name if _bp else None,
+    )
     from app.services.wfm.license import module_enabled
 
     if await module_enabled(db, "worktime"):
@@ -3078,7 +3146,12 @@ async def send_worksheet_quote(
     ]
     # Az árajánlat is megy az átvételi lapon rögzített címre is (a3ea5d99).
     quote_to = _merge_emails(str(body.to), await _intake_client_email(db, ws))
-    ok = await send_email(smtp, quote_to, f"Javítási árajánlat — {ws.serial}", "\n".join(lines))
+    try:
+        ok = await send_email(
+            smtp, quote_to, f"Javítási árajánlat — {ws.serial}", "\n".join(lines), raise_refused=True,
+        )
+    except EmailRecipientsRefused as exc:
+        raise HTTPException(status_code=502, detail=_refused_detail(exc))
     if not ok:
         raise HTTPException(status_code=502, detail={"code": "settings.email_send_failed"})
     await record_audit(
@@ -3448,9 +3521,13 @@ async def worksheet_picked_up(
         "Üdvözlettel,",
         company,
     ]
-    ok = await send_email(
-        smtp, to, f"A javítás elkészült — a gép átvehető ({ws.serial})", "\n".join(lines)
-    )
+    try:
+        ok = await send_email(
+            smtp, to, f"A javítás elkészült — a gép átvehető ({ws.serial})", "\n".join(lines),
+            raise_refused=True,
+        )
+    except EmailRecipientsRefused as exc:
+        raise HTTPException(status_code=502, detail=_refused_detail(exc))
     if not ok:
         raise HTTPException(status_code=502, detail={"code": "settings.email_send_failed"})
 
@@ -4049,8 +4126,9 @@ async def do_handover(
             asset = (
                 await db.execute(select(Asset).where(Asset.id == ws.asset_id))
             ).scalar_one_or_none()
-        partner = None
-        if asset is not None and asset.partner_id is not None:
+        # 208. kör: a munkalapon megadott számlázási partner mindent felülír
+        partner = await _billing_partner(db, ws)
+        if partner is None and asset is not None and asset.partner_id is not None:
             partner = (
                 await db.execute(select(Partner).where(Partner.id == asset.partner_id))
             ).scalar_one_or_none()
@@ -4225,7 +4303,10 @@ async def handover_invoice_link(
     if ws is None or not ws.handover_document_id:
         raise HTTPException(status_code=404, detail={"code": "handover.no_invoice"})
     company = None
-    if ws.asset_id is not None:
+    _bp = await _billing_partner(db, ws)
+    if _bp is not None:
+        company = _bp.invoicing_company
+    elif ws.asset_id is not None:
         a = (await db.execute(select(Asset).where(Asset.id == ws.asset_id))).scalar_one_or_none()
         if a is not None and a.partner_id is not None:
             p = (await db.execute(select(Partner).where(Partner.id == a.partner_id))).scalar_one_or_none()

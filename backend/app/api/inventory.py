@@ -595,7 +595,34 @@ async def create_partner(
 ):
     from app.services.wfm.codes import generate_partner_code
 
-    p = Partner(**body.resolved(), partner_code=await generate_partner_code(db))
+    data = body.resolved()
+    # 208. kör (cf60ee6a): ugyanaz az ügyfél kétszer — ha azonos névvel ÉS azonos
+    # telefonnal / e-maillel már van aktív partner, azt adjuk vissza (az átvételi
+    # űrlap újrapróbálása vagy dupla érintés ne duplázzon kartont).
+    _name = (data.get("name") or "").strip().casefold()
+    _phone = (data.get("contact_phone") or "").strip()
+    _email = (data.get("contact_email") or "").strip().lower()
+    if _name and (_phone or _email):
+        from sqlalchemy import func as _f, or_ as _or
+
+        _conds = []
+        if _phone:
+            _conds.append(Partner.contact_phone == _phone)
+        if _email:
+            _conds.append(_f.lower(Partner.contact_email) == _email)
+        # a név-egyezést Pythonban nézzük: az SQLite lower() az ékezetes
+        # nagybetűket (É, Ő) nem kisbetűsíti
+        _cands = (
+            await db.execute(
+                select(Partner)
+                .where(Partner.is_active.is_(True), _or(*_conds))
+                .order_by(Partner.created_at.desc())
+            )
+        ).scalars().all()
+        _dup = next((c for c in _cands if (c.name or "").strip().casefold() == _name), None)
+        if _dup is not None:
+            return _partner_out(_dup)
+    p = Partner(**data, partner_code=await generate_partner_code(db))
     db.add(p)
     await db.flush()
     await record_audit(

@@ -67,6 +67,16 @@ def platform_smtp_config() -> SmtpConfig | None:
 Attachment = tuple[str, bytes, str, str]  # (filename, data, maintype, subtype)
 
 
+class EmailRecipientsRefused(Exception):
+    """208. kör (a53cc3dd): a levelezőszerver a címzettet visszautasította
+    (550 — nem létező cím, elgépelt domain). A hívó ezt a felületen ki tudja
+    írni, hogy ne az SMTP-beállításokat gyanúsítsa a felhasználó."""
+
+    def __init__(self, addresses: list[str]):
+        super().__init__(", ".join(addresses))
+        self.addresses = addresses
+
+
 def split_addresses(value: str | None) -> list[str]:
     """Több e-mail cím vesszővel/pontosvesszővel elválasztva → tiszta lista.
     A partnerhez több cím rögzíthető; minden számla/értesítés mindre megy."""
@@ -115,11 +125,19 @@ async def send_email(
     body: str,
     attachments: list[Attachment] | None = None,
     html: str | None = None,
+    raise_refused: bool = False,
 ) -> bool:
-    """Egy email elküldése (opcionális csatolmányokkal, HTML-változattal). False hibánál (logolva)."""
+    """Egy email elküldése (opcionális csatolmányokkal, HTML-változattal). False hibánál (logolva).
+    ``raise_refused=True``: ha a szerver a címzettet utasítja vissza, EmailRecipientsRefused."""
     try:
         await asyncio.to_thread(_send_sync, config, to, subject, body, attachments, html)
         return True
+    except smtplib.SMTPRecipientsRefused as exc:
+        domain = to.rsplit("@", 1)[-1] if "@" in (to or "") else "?"
+        logger.warning("Email küldés sikertelen (címzett visszautasítva): %s → *@%s", subject, domain, exc_info=True)
+        if raise_refused:
+            raise EmailRecipientsRefused(list(exc.recipients)) from exc
+        return False
     except Exception:
         # A címzett e-mail címe személyes adat: a naplóba csak a domain kerül.
         domain = to.rsplit("@", 1)[-1] if "@" in (to or "") else "?"

@@ -5,9 +5,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import PhotoLightbox from "@/components/PhotoLightbox";
 import PartnerInfo from "@/components/PartnerInfo";
+import PartnerPicker from "@/components/PartnerPicker";
 import ScanAssetButton from "@/components/ScanAssetButton";
 import SearchSelect from "@/components/SearchSelect";
 import { api, downloadFile, errorMessage, printFile } from "@/lib/api";
@@ -153,6 +155,7 @@ export default function FeladatokPage() {
     open_tasks: number;
   } | null>(null);
   const { t, lang } = useT();
+  const router = useRouter();
   const { toast, confirm, prompt } = useUI();
   const poRef = useRef<HTMLInputElement>(null); // 145. kör: PO-szám szerkesztés
   // Átütemezés a vezetői listából is (b6cf8baa): új nap + kötelező indok —
@@ -219,11 +222,18 @@ export default function FeladatokPage() {
         asset_manufacturer: string | null; partner_name: string | null;
         client_name: string | null; client_address: string | null;
         accessories: string | null; faults: string | null; serial: string;
-        loaner_barcode?: string | null;
+        loaner_barcode?: string | null; task_id?: string | null; worksheet_serial?: string | null;
       }[]>("/api/intakes")
       .then((rows) => {
         const r = rows.find((x) => x.id === intakeId);
         if (!r) return;
+        // 208. kör (0c251826): az átvételhez MÁR van munkalap (frissítés / vissza-gomb
+        // után nyílt újra az oldal) — nem nyitunk új űrlapot, a meglévőre ugrunk
+        if (r.task_id) {
+          toast(t("tasks.intakeHasTask", { serial: r.worksheet_serial ?? "" }), "info");
+          router.replace(`/feladatok?task=${r.task_id}`);
+          return;
+        }
         // a címbe a gép mellé az ügyfél neve is bekerül
         const machine = [r.asset_name, r.asset_manufacturer].filter(Boolean).join(" — ");
         const client = r.client_name ?? r.partner_name ?? "";
@@ -348,6 +358,8 @@ export default function FeladatokPage() {
       setShowForm(false);
       setExternalService(false);
       setOnsite(false);
+      // 208. kör: az ?intake=…&force=1 ne maradjon a címsorban — frissítésre ne nyíljon újra
+      if (intakeIdForTask) router.replace(`/feladatok?task=${created.id}`);
       setIntakeIdForTask(null);
       setForcedIntake(false);
       setTaskAssetId("");
@@ -458,6 +470,8 @@ export default function FeladatokPage() {
     quote_status: "none" | "sent" | "accepted" | "declined";
     quote_email: string | null;
     suggested_email: string | null;
+    billing_partner_id?: string | null;  // 208. kör: megrendelő / számlázási partner
+    billing_partner_name?: string | null;
     quote_sent_at: string | null;
     quote_accepted_at: string | null;
     quote_selected_name: string | null;
@@ -524,7 +538,7 @@ export default function FeladatokPage() {
     status: string; selected: string | null; accepted_by: string | null;
     accepted_at: string | null; options: { name: string; price_net: number | null }[];
   } | null>(null);
-  const [priceEdit, setPriceEdit] = useState<{ task: TaskOut; ws: WsData; prices: string[]; workPrices: string[]; repairPrices: string[]; fee: string; discount: boolean; customerNote: string; baseWorks: number; baseRepair: number } | null>(null);
+  const [priceEdit, setPriceEdit] = useState<{ task: TaskOut; ws: WsData; prices: string[]; workPrices: string[]; repairPrices: string[]; fee: string; discount: boolean; customerNote: string; baseWorks: number; baseRepair: number; billingPartnerId: string; billingPartnerName: string | null } | null>(null);
   const priceDecided = !!priceEdit && (priceEdit.ws.quote_status === "accepted" || priceEdit.ws.quote_status === "declined");
   // 203. kör (hibajegy 249a4dad): a képviselő/admin itt is felvehet munkát és konstrukciót —
   // nem kell megvárni, hogy a külsős szervizes rögzítse őket.
@@ -576,7 +590,14 @@ export default function FeladatokPage() {
         customerNote: ws.customer_note ?? "",
         baseWorks: (ws.works ?? []).length,
         baseRepair: options.length,
+        billingPartnerId: ws.billing_partner_id ?? "",
+        billingPartnerName: ws.billing_partner_name ?? null,
       });
+      // a számlázási partner választójához a partnerlista (egyszer)
+      if (partnerOptions.length === 0) {
+        api.get<{ id: string; name: string; city?: string | null }[]>("/api/partners")
+          .then(setPartnerOptions).catch(() => {});
+      }
     } catch (err) {
       toast(errorMessage(err), "error");
     }
@@ -599,6 +620,7 @@ export default function FeladatokPage() {
         hours_spent: priceEdit.ws.hours_spent,
         client_name: priceEdit.ws.client_name,
         client_location: priceEdit.ws.client_location,
+        billing_partner_id: priceEdit.billingPartnerId || null,
         materials: priceEdit.ws.materials.map((m, i) => ({
           name: m.name, qty: m.qty, unit: m.unit,
           cost_net: m.cost_net,
@@ -1505,6 +1527,50 @@ export default function FeladatokPage() {
                   </button>
                 )}
               </div>
+            </div>
+            {/* 208. kör (2d2aea9c): megrendelő + számlázási partner — utólag cég nevére kért számla */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+              <p className="font-medium">🧾 {t("tasks.billingTitle")}</p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <label className="text-xs text-slate-600">
+                  {t("tasks.clientNameLabel")}
+                  <input
+                    value={priceEdit.ws.client_name ?? ""}
+                    onChange={(e) => setPriceEdit({ ...priceEdit, ws: { ...priceEdit.ws, client_name: e.target.value } })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="text-xs text-slate-600">
+                  {t("tasks.clientLocationLabel")}
+                  <input
+                    value={priceEdit.ws.client_location ?? ""}
+                    onChange={(e) => setPriceEdit({ ...priceEdit, ws: { ...priceEdit.ws, client_location: e.target.value } })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </label>
+              </div>
+              <div className="mt-2 text-xs text-slate-600">
+                {t("tasks.billingPartner")}
+                {priceEdit.billingPartnerName && (
+                  <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-medium text-emerald-800">{priceEdit.billingPartnerName}</span>
+                )}
+                <PartnerPicker
+                  partners={partnerOptions}
+                  value={priceEdit.billingPartnerId}
+                  onChange={(id) => {
+                    const p = partnerOptions.find((x) => x.id === id);
+                    setPriceEdit({
+                      ...priceEdit,
+                      billingPartnerId: id,
+                      billingPartnerName: p?.name ?? null,
+                      ws: id && p ? { ...priceEdit.ws, client_name: p.name } : priceEdit.ws,
+                    });
+                  }}
+                  placeholder={t("tasks.billingPartnerPh")}
+                  className="mt-1"
+                />
+              </div>
+              <span className="mt-1 block text-xs text-slate-400">{t("tasks.billingPartnerHint")}</span>
             </div>
             {/* Az ügyfél-példány megjegyzése — a szervizes belső leírása helyett */}
             <label className="block text-sm">

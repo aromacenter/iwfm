@@ -757,6 +757,12 @@ class Worksheet(Base):
     hours_spent: Mapped[float | None] = mapped_column(Float, nullable=True)
     client_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     client_location: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    # 208. kör: megrendelő / számlázási partner — ha az ügyfél utólag cég nevére
+    # kér számlát: az átadási számla ERRE a partnerre megy a gép partnere / az
+    # átvételi adatok helyett.
+    billing_partner_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("partners.id", ondelete="SET NULL"), nullable=True
+    )
     # PNG data URL-ek a képernyős aláírásról (max ~200KB, szerveroldalon ellenőrizve)
     employee_signature: Mapped[str | None] = mapped_column(Text, nullable=True)
     client_signature: Mapped[str | None] = mapped_column(Text, nullable=True)

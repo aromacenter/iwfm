@@ -5,7 +5,7 @@
  *  rögzítés időpontja. Új (nálunk még nem járt, ügyfél-tulajdonú) gép helyben
  *  felvehető, opcionális kávérendelős QR-címkével. */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import ScanAssetButton from "@/components/ScanAssetButton";
@@ -16,6 +16,7 @@ import SignatureCanvas from "@/components/SignatureCanvas";
 import { api, downloadFile, errorMessage, printFile } from "@/lib/api";
 import { offerQrLabel } from "@/lib/qrLabel";
 import { useT } from "@/lib/i18n";
+import { emailTypoSuggestion } from "@/lib/emailTypo";
 import { usePerms } from "@/lib/perms";
 import { useUI } from "@/lib/ui";
 
@@ -138,6 +139,9 @@ export default function AtvetelPage() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
+  // 208. kör (cf60ee6a): ha az átvétel mentése elbukik a partner felvétele UTÁN,
+  // az újrapróbálás ugyanazt a kartont használja — nem jön létre második.
+  const createdPartnerRef = useRef<{ key: string; id: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Állapot-fotók a gépről (mobilon kamerával, PC-n fájlból); feltöltés
@@ -419,7 +423,10 @@ export default function AtvetelPage() {
           setBusy(false);
           return;
         }
-        const p = await api.post<{ id: string; name: string }>("/api/partners", {
+        const partnerKey = [newPartner.name.trim(), newPartner.contact_phone.trim(), newPartner.contact_email.trim()].join("|");
+        const p = createdPartnerRef.current?.key === partnerKey
+          ? { id: createdPartnerRef.current.id, name: createdPartnerRef.current.name }
+          : await api.post<{ id: string; name: string }>("/api/partners", {
           name: newPartner.name.trim(),
           company_name: newPartner.company_name.trim() || null,
           tax_number: newPartner.tax_number.trim() || null,
@@ -429,6 +436,7 @@ export default function AtvetelPage() {
           address_city: newPartner.address_city.trim() || null,
           address_street: newPartner.address_street.trim() || null,
         });
+        createdPartnerRef.current = { key: partnerKey, id: p.id, name: p.name };
         partnerId = p.id;
         client = {
           client_name: newPartner.name.trim(),
@@ -481,6 +489,7 @@ export default function AtvetelPage() {
       setNewPartnerMode(false);
       setNewPartner(EMPTY_PARTNER);
       toast(t("intake.created", { serial: created.serial }), "success");
+      createdPartnerRef.current = null;
       load();
       // Elismervény nyomtatása: ELŐSZÖR az irodai nyomtató (ügynökön át —
       // telefonról is működik), másodikként a helyi nyomtatási ablak.
@@ -857,6 +866,11 @@ export default function AtvetelPage() {
                     placeholder={t("intake.clientEmail")}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2"
                   />
+                  {emailTypoSuggestion(newPartner.contact_email) && (
+                    <button type="button" onClick={() => setNewPartner({ ...newPartner, contact_email: emailTypoSuggestion(newPartner.contact_email)! })} className="text-left text-xs font-medium text-amber-700 hover:underline">
+                      ⚠️ {t("intake.emailTypo", { suggestion: emailTypoSuggestion(newPartner.contact_email)! })}
+                    </button>
+                  )}
                   <div className="flex gap-2">
                     <input
                       value={newPartner.address_zip}
@@ -916,6 +930,11 @@ export default function AtvetelPage() {
                       className="w-1/2 rounded-lg border border-slate-300 px-3 py-2"
                     />
                   </div>
+                  {emailTypoSuggestion(form.client_email) && (
+                    <button type="button" onClick={() => setForm({ ...form, client_email: emailTypoSuggestion(form.client_email)! })} className="text-left text-xs font-medium text-amber-700 hover:underline">
+                      ⚠️ {t("intake.emailTypo", { suggestion: emailTypoSuggestion(form.client_email)! })}
+                    </button>
+                  )}
                   <input
                     value={form.client_address}
                     onChange={(e) => setForm({ ...form, client_address: e.target.value })}

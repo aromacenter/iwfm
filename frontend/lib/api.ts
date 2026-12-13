@@ -188,6 +188,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   "payroll.range_too_long": "Az időszak legfeljebb 3 hónap lehet.",
   "settings.email_not_configured": "Előbb mentsd el az email-beállításokat (bekapcsolva).",
   "settings.email_send_failed": "Az email küldése nem sikerült — ellenőrizd az SMTP adatokat.",
+  "settings.email_recipient_refused": "A levelezőszerver visszautasította a címzettet — az ügyfél e-mail címe elgépelt vagy nem létezik.",
+  "tasks.intake_has_task": "Ehhez az átvételhez már van munkalap — nem állítható ki még egyszer.",
   "settings.ai_not_configured": "Előbb mentsd el az API kulcsot ehhez a szolgáltatóhoz.",
   "settings.ai_test_failed": "A szolgáltató nem válaszolt — ellenőrizd a kulcsot és a modellnevet.",
   "settings.ai_bad_provider": "Ismeretlen AI szolgáltató.",
