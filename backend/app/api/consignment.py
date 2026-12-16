@@ -3148,13 +3148,15 @@ async def settlement_summary(
 
 
 class ExpenseBody(BaseModel):
-    amount_gross: float = Field(gt=0, le=10_000_000)
+    # 209. kör: korrekciónál előjeles (negatív = csökkenti az egyenleget); a többi
+    # típusnál a kezelő követeli meg a pozitív összeget.
+    amount_gross: float = Field(ge=-10_000_000, le=10_000_000)
     note: str | None = Field(default=None, max_length=512)
     expense_date: date | None = None  # None = ma
     user_id: str | None = None  # csak invoicing joggal írható más nevére
     # Kassza-tétel: expense (költség) | deposit (betét, +) | withdrawal
     # (kivét, -). Betét/kivét CSAK invoicing joggal rögzíthető.
-    entry_type: str = Field(default="expense", pattern="^(expense|deposit|withdrawal)$")
+    entry_type: str = Field(default="expense", pattern="^(expense|deposit|withdrawal|adjustment)$")
     supplier: str | None = Field(default=None, max_length=256)  # beszállító
     receipt_no: str | None = Field(default=None, max_length=64)  # bizonylatszám
 
@@ -3227,9 +3229,15 @@ async def create_expense(
     from app.models import AgentExpense
 
     target_id = actor.id
-    # Betét/kivét CSAK admin és manager (5870270b, e16fec86) — a képviselő csak költséget rögzít.
-    if body.entry_type in ("deposit", "withdrawal") and not is_manager(actor):
+    # Betét/kivét/korrekció CSAK admin és manager (5870270b, e16fec86) — a képviselő csak költséget rögzít.
+    if body.entry_type in ("deposit", "withdrawal", "adjustment") and not is_manager(actor):
         raise HTTPException(status_code=403, detail={"code": "auth.forbidden"})
+    # 209. kör: a korrekció előjeles és nem nulla; minden más típus pozitív
+    if body.entry_type == "adjustment":
+        if body.amount_gross == 0:
+            raise HTTPException(status_code=422, detail={"code": "expense.amount_required"})
+    elif body.amount_gross <= 0:
+        raise HTTPException(status_code=422, detail={"code": "expense.amount_required"})
     needs_invoicing = bool(body.user_id and body.user_id != str(actor.id))
     if needs_invoicing:
         matrix = await get_permission_matrix(db)

@@ -4409,17 +4409,22 @@
     "addExpense": "Record expense",
     "addDeposit": "Deposit",
     "addWithdrawal": "Withdrawal",
+    "addAdjustment": "Balance adjustment",
+    "adjustments": "Adjustment",
+    "adjustmentHint": "Balance adjustment: a positive number increases, a negative one decreases the balance. Not revenue and not a withdrawal — shown in its own column so real cash movements stay accurate.",
     "entrySaved": "Cash entry saved.",
     "otherPayments": "other payments",
     "types": {
       "expense": "Expense",
       "deposit": "Deposit",
-      "withdrawal": "Withdrawal"
+      "withdrawal": "Withdrawal",
+      "adjustment": "Adjustment"
     },
     "formTitles": {
       "expense": "💸 Record expense",
       "deposit": "➕ Deposit into worker's register",
-      "withdrawal": "➖ Withdraw from worker's register"
+      "withdrawal": "➖ Withdraw from worker's register",
+      "adjustment": "± Balance adjustment (manager)"
     },
     "periodAll": "All time",
     "transfersIn": "Transfers in",
@@ -4456,7 +4461,8 @@
       "withdrawal": "Withdrawal",
       "expense": "Expense",
       "transfer_in": "Money received",
-      "transfer_out": "Money handed over"
+      "transfer_out": "Money handed over",
+      "adjustment": "Adjustment"
     }
   },
   "stats": {

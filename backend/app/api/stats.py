@@ -81,8 +81,8 @@ class CashMovementOut(BaseModel):
 
     id: str
     date: str  # ISO dátum-idő
-    kind: str  # revenue | deposit | withdrawal | expense | transfer_in | transfer_out
-    amount: float  # mindig pozitív; az irányt a kind adja
+    kind: str  # revenue | deposit | withdrawal | expense | adjustment | transfer_in | transfer_out
+    amount: float  # mindig pozitív; az irányt a kind adja — KIVÉVE adjustment: előjeles
     label: str | None = None
 
 
@@ -93,6 +93,7 @@ class CashRegisterOut(BaseModel):
     deposits: float
     withdrawals: float
     expenses: float
+    adjustments: float = 0.0  # 209. kör: előjeles egyenleg-korrekciók összege
     transfers_in: float = 0.0  # elfogadott bejövő pénz-átadások
     transfers_out: float = 0.0
     balance: float
@@ -164,13 +165,16 @@ async def _cash_sums(
         "deposits": sums.get("deposit", 0.0),
         "withdrawals": sums.get("withdrawal", 0.0),
         "expenses": sums.get("expense", 0.0),
+        # 209. kör (92a220f8): előjeles egyenleg-korrekció — NEM bevétel, NEM
+        # kivét; külön oszlopban látszik, hogy a valódi pénzmozgást ne torzítsa.
+        "adjustments": sums.get("adjustment", 0.0),
         "t_in": t_in,
         "t_out": t_out,
     }
 
 
 def _balance_of(s: dict) -> float:
-    return (s["revenue"] + s["deposits"] + s["t_in"]
+    return (s["revenue"] + s["deposits"] + s["t_in"] + s.get("adjustments", 0.0)
             - s["t_out"] - s["withdrawals"] - s["expenses"])
 
 
@@ -239,6 +243,7 @@ async def _cash_register(
         cash_revenue=_money(sums["revenue"]),
         deposits=_money(sums["deposits"]), withdrawals=_money(sums["withdrawals"]),
         expenses=_money(sums["expenses"]),
+        adjustments=_money(sums["adjustments"]),
         transfers_in=_money(sums["t_in"]), transfers_out=_money(sums["t_out"]),
         balance=_money(_balance_of(bal_sums)),
         entries=out_entries,

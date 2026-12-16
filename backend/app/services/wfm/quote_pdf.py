@@ -170,7 +170,10 @@ def build_quote_pdf(data: dict, settings: dict | None = None) -> bytes:
         y -= 6 * mm
 
     # ─── Aláírás + bélyegző ───
-    sig_y = max(y - 10 * mm, 42 * mm)
+    # 209. kör (9414856f): az aláírás-kép 20 mm magas és a vonal FÖLÉ rajzolódik
+    # (anchor sw, y−2 mm → teteje y+18 mm) — 10 mm-rel az utolsó szövegsor alatt
+    # a teteje belelógott az „Elfogadva: … (dátum)” sorba. 22 mm-rel már alatta van.
+    sig_y = max(y - 22 * mm, 42 * mm)
     y = sig_y
     signature = _logo_image(s.get("signature_bytes"))
     stamp = _logo_image(s.get("stamp_bytes"))

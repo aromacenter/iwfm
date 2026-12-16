@@ -18,7 +18,7 @@ interface CashEntry {
   id: string;
   expense_date: string;
   amount_gross: number;
-  entry_type: "expense" | "deposit" | "withdrawal";
+  entry_type: "expense" | "deposit" | "withdrawal" | "adjustment";
   note: string | null;
   supplier: string | null;
   receipt_no: string | null;
@@ -40,6 +40,7 @@ interface Register {
   deposits: number;
   withdrawals: number;
   expenses: number;
+  adjustments?: number;  // 209. kör: előjeles egyenleg-korrekciók
   transfers_in: number;
   transfers_out: number;
   balance: number;
@@ -51,7 +52,7 @@ interface Register {
 interface CashMovement {
   id: string;
   date: string;
-  kind: "revenue" | "deposit" | "withdrawal" | "expense" | "transfer_in" | "transfer_out";
+  kind: "revenue" | "deposit" | "withdrawal" | "expense" | "adjustment" | "transfer_in" | "transfer_out";
   amount: number;
   label: string | null;
 }
@@ -61,10 +62,15 @@ const MOVE_CHIP: Record<string, string> = {
   deposit: "bg-emerald-100 text-emerald-800",
   withdrawal: "bg-amber-100 text-amber-800",
   expense: "bg-rose-100 text-rose-800",
+  adjustment: "bg-sky-100 text-sky-800",
   transfer_in: "bg-indigo-100 text-indigo-800",
   transfer_out: "bg-slate-200 text-slate-700",
 };
 const MOVE_PLUS = new Set(["revenue", "deposit", "transfer_in"]);
+// 209. kör: a korrekció előjeles — a kind nem dönt, az összeg előjele igen
+function signedFt(amount: number): string {
+  return `${amount < 0 ? "−" : "+"}${Math.round(Math.abs(amount)).toLocaleString("hu-HU")} Ft`;
+}
 
 interface Transfer {
   id: string;
@@ -89,6 +95,7 @@ const ENTRY_CHIP: Record<string, string> = {
   expense: "bg-rose-100 text-rose-800",
   deposit: "bg-emerald-100 text-emerald-800",
   withdrawal: "bg-amber-100 text-amber-800",
+  adjustment: "bg-sky-100 text-sky-800",
 };
 
 export default function KasszaPage() {
@@ -117,7 +124,7 @@ export default function KasszaPage() {
 
   // Tétel-űrlap: saját költség, vagy (managerként) betét/kivét másnak
   const [form, setForm] = useState<{
-    entry_type: "expense" | "deposit" | "withdrawal";
+    entry_type: "expense" | "deposit" | "withdrawal" | "adjustment";
     amount: string; note: string; supplier: string; receipt_no: string;
     user_id: string;
   } | null>(null);
@@ -244,7 +251,7 @@ export default function KasszaPage() {
             {ft(r.balance)}
           </span>
         </div>
-        <div className="mb-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
+        <div className="mb-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-7">
           <div className="rounded-xl bg-slate-50 px-3 py-2">
             <p className="text-xs text-slate-500">{t("cash.revenue")}</p>
             <p className="font-semibold">{ft(r.cash_revenue)}</p>
@@ -260,6 +267,10 @@ export default function KasszaPage() {
           <div className="rounded-xl bg-rose-50 px-3 py-2">
             <p className="text-xs text-rose-700">{t("cash.expenses")}</p>
             <p className="font-semibold text-rose-800">−{ft(r.expenses)}</p>
+          </div>
+          <div className="rounded-xl bg-sky-50 px-3 py-2" title={t("cash.adjustmentHint")}>
+            <p className="text-xs text-sky-700">{t("cash.adjustments")}</p>
+            <p className="font-semibold text-sky-800">{signedFt(r.adjustments ?? 0)}</p>
           </div>
           <div className="rounded-xl bg-indigo-50 px-3 py-2">
             <p className="text-xs text-indigo-700">{t("cash.transfersIn")}</p>
@@ -320,8 +331,8 @@ export default function KasszaPage() {
                       <td className="px-2 py-1.5">
                         <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${MOVE_CHIP[m.kind] ?? ""}`}>{t(`cash.kinds.${m.kind}`)}</span>
                       </td>
-                      <td className={`px-2 py-1.5 text-right font-medium tabular-nums ${MOVE_PLUS.has(m.kind) ? "text-emerald-700" : "text-rose-700"}`}>
-                        {MOVE_PLUS.has(m.kind) ? "+" : "−"}{ft(m.amount)}
+                      <td className={`px-2 py-1.5 text-right font-medium tabular-nums ${(m.kind === "adjustment" ? m.amount >= 0 : MOVE_PLUS.has(m.kind)) ? "text-emerald-700" : "text-rose-700"}`}>
+                        {m.kind === "adjustment" ? signedFt(m.amount) : `${MOVE_PLUS.has(m.kind) ? "+" : "−"}${ft(m.amount)}`}
                       </td>
                       <td className="px-2 py-1.5 text-xs text-slate-500">{m.label ?? ""}</td>
                     </tr>
@@ -352,8 +363,8 @@ export default function KasszaPage() {
                           {t(`cash.types.${e.entry_type}`)}
                         </span>
                       </td>
-                      <td className={`py-1.5 pr-2 text-right font-medium tabular-nums ${e.entry_type === "deposit" ? "text-emerald-700" : "text-rose-700"}`}>
-                        {e.entry_type === "deposit" ? "+" : "−"}{ft(e.amount_gross)}
+                      <td className={`py-1.5 pr-2 text-right font-medium tabular-nums ${(e.entry_type === "deposit" || (e.entry_type === "adjustment" && e.amount_gross >= 0)) ? "text-emerald-700" : "text-rose-700"}`}>
+                        {e.entry_type === "adjustment" ? signedFt(e.amount_gross) : `${e.entry_type === "deposit" ? "+" : "−"}${ft(e.amount_gross)}`}
                       </td>
                       <td className="py-1.5 pr-2 text-xs text-slate-500">
                         {[e.note, e.supplier, e.receipt_no && `#${e.receipt_no}`, e.created_by_name && `(${e.created_by_name})`]
@@ -447,6 +458,15 @@ export default function KasszaPage() {
             >
               − {t("cash.addWithdrawal")}
             </button>
+            {meRole === "admin" && (
+              <button
+                onClick={() => setForm({ entry_type: "adjustment", amount: "", note: "", supplier: "", receipt_no: "", user_id: "" })}
+                title={t("cash.adjustmentHint")}
+                className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700"
+              >
+                ± {t("cash.addAdjustment")}
+              </button>
+            )}
           </>
         )}
       </div>
@@ -501,7 +521,26 @@ export default function KasszaPage() {
                 </span>
               ))}
             </div>
-            <div className="overflow-x-auto">
+            {/* 209. kör (92a220f8): telefonon kártyák — az egyenleg ne csússzon ki a képernyőről */}
+            <div className="space-y-2 md:hidden">
+              {overview.registers.map((r) => (
+                <div key={r.user_id} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <button onClick={() => setDrillUser(drillUser === r.user_id ? "" : r.user_id)} className="font-medium text-indigo-700 hover:underline">
+                      {r.user_name ?? r.user_id.slice(0, 8)}
+                    </button>
+                    <span className={`rounded-lg px-2 py-0.5 text-base font-bold tabular-nums ${r.balance >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+                      {ft(r.balance)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {t("cash.revenue")} {ft(r.cash_revenue)} · {t("cash.deposits")} +{ft(r.deposits)} · {t("cash.withdrawals")} −{ft(r.withdrawals)} · {t("cash.expenses")} −{ft(r.expenses)}
+                    {(r.adjustments ?? 0) !== 0 && <> · {t("cash.adjustments")} {signedFt(r.adjustments ?? 0)}</>}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs uppercase text-slate-500">
@@ -510,6 +549,7 @@ export default function KasszaPage() {
                     <th className="py-1.5 pr-2 text-right">{t("cash.deposits")}</th>
                     <th className="py-1.5 pr-2 text-right">{t("cash.withdrawals")}</th>
                     <th className="py-1.5 pr-2 text-right">{t("cash.expenses")}</th>
+                    <th className="py-1.5 pr-2 text-right" title={t("cash.adjustmentHint")}>{t("cash.adjustments")}</th>
                     <th className="py-1.5 pr-2 text-right">{t("cash.balance")}</th>
                   </tr>
                 </thead>
@@ -528,6 +568,7 @@ export default function KasszaPage() {
                       <td className="py-1.5 pr-2 text-right tabular-nums text-emerald-700">+{ft(r.deposits)}</td>
                       <td className="py-1.5 pr-2 text-right tabular-nums text-amber-700">−{ft(r.withdrawals)}</td>
                       <td className="py-1.5 pr-2 text-right tabular-nums text-rose-700">−{ft(r.expenses)}</td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums text-sky-700">{(r.adjustments ?? 0) !== 0 ? signedFt(r.adjustments ?? 0) : "—"}</td>
                       <td className={`py-1.5 pr-2 text-right font-semibold tabular-nums ${r.balance >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
                         {ft(r.balance)}
                       </td>
@@ -623,7 +664,8 @@ export default function KasszaPage() {
             )}
             <label className="block text-sm">
               {t("cash.amount")} (Ft) *
-              <input required type="number" min={1} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+              <input required type="number" min={form.entry_type === "adjustment" ? undefined : 1} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+              {form.entry_type === "adjustment" && <span className="mt-0.5 block text-xs text-slate-500">{t("cash.adjustmentHint")}</span>}
             </label>
             <label className="block text-sm">
               {t("cash.note")} *

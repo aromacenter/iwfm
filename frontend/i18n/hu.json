@@ -4409,17 +4409,22 @@
     "addExpense": "Költség rögzítése",
     "addDeposit": "Betét a kasszába",
     "addWithdrawal": "Kivét a kasszából",
+    "addAdjustment": "Egyenleg-korrekció",
+    "adjustments": "Korrekció",
+    "adjustmentHint": "Egyenleg-korrekció: pozitív szám növeli, negatív csökkenti az egyenleget. Nem bevétel és nem kivét — külön oszlopban látszik, így a valódi pénzmozgás nem torzul.",
     "entrySaved": "Kassza-tétel rögzítve.",
     "otherPayments": "többi fizetési mód",
     "types": {
       "expense": "Költség",
       "deposit": "Betét",
-      "withdrawal": "Kivét"
+      "withdrawal": "Kivét",
+      "adjustment": "Korrekció"
     },
     "formTitles": {
       "expense": "💸 Költség rögzítése",
       "deposit": "➕ Betét a dolgozó kasszájába",
-      "withdrawal": "➖ Kivét a dolgozó kasszájából"
+      "withdrawal": "➖ Kivét a dolgozó kasszájából",
+      "adjustment": "± Egyenleg-korrekció (vezetői)"
     },
     "periodAll": "Teljes idő",
     "transfersIn": "Átvett pénz",
@@ -4456,7 +4461,8 @@
       "withdrawal": "Kivét",
       "expense": "Költség",
       "transfer_in": "Átvett pénz",
-      "transfer_out": "Átadott pénz"
+      "transfer_out": "Átadott pénz",
+      "adjustment": "Korrekció"
     }
   },
   "stats": {
