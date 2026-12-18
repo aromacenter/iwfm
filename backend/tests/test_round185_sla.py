@@ -96,8 +96,24 @@ async def test_sla_watch_fires_once_per_phase_and_report(client, admin, manager,
         return True
 
     monkeypatch.setattr(tg_mod, "notify_event", fake_notify)
-    resp_due = _dt(tk["sla_response_due"]).astimezone(UTC)
-    res_due = _dt(tk["sla_resolve_due"]).astimezone(UTC)
+    # A határidők munkaidő szerint számolódnak: ha a teszt este / pénteken /
+    # hétvégén fut, a létrehozás→határidő távolság (és vele a 20%-os figyelmeztető
+    # ablak) megnő, és a reakció- meg a megoldás-ablak összecsúszik. Ezért a jegy
+    # idejét rögzített, munkaidőn belüli értékekre állítjuk: hétfő 08:00 + 2 óra / + 10 óra.
+    from sqlalchemy import update as _upd
+
+    from app.models import ServiceTicket as _TK
+
+    # a JÖVŐ egy hétfője 08:00-kor (≥ 7 nap múlva): a valós „most” szerint még nem járt le
+    _today = datetime.now(UTC)
+    base = (_today + timedelta(days=(7 - _today.weekday()) % 7 + 7)).replace(hour=8, minute=0, second=0, microsecond=0)
+    async with app_db.get_session_factory()() as db:
+        await db.execute(_upd(_TK).where(_TK.ticket_no == tk["ticket_no"]).values(
+            created_at=base, sla_response_due=base + timedelta(hours=2), sla_resolve_due=base + timedelta(hours=10),
+        ))
+        await db.commit()
+    resp_due = base + timedelta(hours=2)
+    res_due = base + timedelta(hours=10)
     async with app_db.get_session_factory()() as db:
         assert await run_sla_watch(db, resp_due - timedelta(hours=1, minutes=30)) == 0  # még messze (20% = 1 óra ablak)
         assert await run_sla_watch(db, resp_due - timedelta(minutes=30)) == 1  # figyelmeztetés
@@ -120,7 +136,7 @@ async def test_sla_watch_fires_once_per_phase_and_report(client, admin, manager,
     # valós időben még nem járt le (2 óra múlva) → ok; a riport a lejárat utáni pillanatban csúszottnak látja
     one = next(x for x in (await client.get("/api/service", headers=mgr)).json() if x["id"] == tk["id"])
     assert one["sla"]["response"] in ("ok", "warning")
-    month = tk["created_at"][:7]
+    month = base.strftime("%Y-%m")
     rep = (await client.get(f"/api/service/sla-report?month={month}", headers=mgr)).json()
     assert rep["total"]["with_sla"] >= 1 and rep["month"] == month
     async with app_db.get_session_factory()() as db:
