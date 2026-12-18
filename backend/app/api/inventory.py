@@ -1637,7 +1637,10 @@ async def deploy_asset(
 
 
 class SwapBody(BaseModel):
-    replacement_asset_id: str
+    # 210. kör (7ceaa4f8): a cseregép azonosító VAGY vonalkód szerint — a felület
+    # raktári listája 1000 gépnél elvágódik, ezért a szerver keres vonalkódra.
+    replacement_asset_id: str | None = None
+    replacement_barcode: str | None = Field(default=None, max_length=64)
     note: str | None = Field(default=None, max_length=512)
     # Számlálónkénti adagárak a cseregépre — ha a két gép számláló-kiosztása
     # eltér, itt adhatók meg egyesével; None = öröklés (egyező kiosztásnál).
@@ -1655,6 +1658,58 @@ class SwapBody(BaseModel):
     counter_unreadable: bool = False
 
 
+_STATUS_HU = {
+    "in_stock": "Raktáron", "deployed": "Kihelyezve", "maintenance": "Szervizen",
+    "retired": "Selejtezve", "handed_over": "Átadott",
+}
+
+
+async def _resolve_replacement(db: AsyncSession, asset_id: str | None, barcode: str | None) -> Asset:
+    """210. kör: a cseregép azonosítóval vagy pontos vonalkóddal (szóköz/kisbetű
+    nem számít); vonalkódra nincs találat → 404 asset.replacement_not_found."""
+    if asset_id:
+        return await _get_asset_or_404(db, asset_id)
+    code = (barcode or "").strip()
+    if not code:
+        raise HTTPException(status_code=422, detail={"code": "asset.replacement_required"})
+    a = (
+        await db.execute(select(Asset).where(func.lower(Asset.barcode) == code.lower()))
+    ).scalar_one_or_none()
+    if a is None:
+        a = (
+            await db.execute(select(Asset).where(func.lower(Asset.serial_number) == code.lower()))
+        ).scalars().first()
+    if a is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "asset.replacement_not_found",
+            "message": f"Nincs {code} vonalkódú (vagy gyári számú) gép a rendszerben — ellenőrizd a számot.",
+        })
+    return a
+
+
+async def _replacement_not_in_stock_detail(db: AsyncSession, a: Asset) -> dict:
+    """A „nem raktári” hiba megmondja, MI a gép állapota és hol van — eddig csak
+    annyit tudott a felhasználó, hogy „nincs ilyen raktári gép” (7ceaa4f8)."""
+    where = ""
+    if a.partner_id is not None:
+        names = await _partner_names(db, {a.partner_id})
+        if names.get(a.partner_id):
+            where = f" — {names[a.partner_id]}"
+    hint = ""
+    if a.status == "maintenance":
+        hint = " A szerviz-feladat lezárásával vagy a Gépek oldal „Vissza raktárba” gombjával tehető raktárra."
+    elif a.status == "deployed":
+        hint = " Előbb vedd vissza a partnertől (Visszavétel), utána lehet cseregép."
+    return {
+        "code": "asset.replacement_not_in_stock",
+        "message": (
+            f"A(z) {a.barcode} gép jelenleg: {_STATUS_HU.get(a.status, a.status)}{where} — "
+            f"cseregép csak Raktáron lévő gép lehet.{hint}"
+        ),
+        "status": a.status,
+    }
+
+
 @assets_router.post("/{asset_id}/swap", response_model=AssetOut)
 async def swap_asset(
     asset_id: str,
@@ -1670,9 +1725,9 @@ async def swap_asset(
     old = await _get_asset_or_404(db, asset_id)
     if old.status != "deployed" or old.partner_id is None:
         raise HTTPException(status_code=422, detail={"code": "asset.not_deployed"})
-    new = await _get_asset_or_404(db, body.replacement_asset_id)
+    new = await _resolve_replacement(db, body.replacement_asset_id, body.replacement_barcode)
     if new.status != "in_stock":
-        raise HTTPException(status_code=422, detail={"code": "asset.replacement_not_in_stock"})
+        raise HTTPException(status_code=422, detail=await _replacement_not_in_stock_detail(db, new))
     partner = (
         await db.execute(select(Partner).where(Partner.id == old.partner_id))
     ).scalar_one_or_none()

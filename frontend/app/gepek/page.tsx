@@ -593,6 +593,10 @@ export default function GepekPage() {
   const [swapOldCounters, setSwapOldCounters] = useState<string[]>([]);
   const [swapUnreadable, setSwapUnreadable] = useState(false);  // 168. kör: zárlatos gép, záró állás a szervizben
   const [swapNewCounters, setSwapNewCounters] = useState<string[]>([]);
+  // 210. kör (7ceaa4f8): a raktári lista legfeljebb 1000 gép — ami kimarad, azt
+  // a szerveren keressük vonalkód szerint, és az állapotát is megmutatjuk.
+  const [swapRemote, setSwapRemote] = useState<Asset | null>(null);
+  const [swapRemoteState, setSwapRemoteState] = useState<"idle" | "searching" | "none">("idle");
 
   useEffect(() => {
     if (!swapFor) return;
@@ -603,11 +607,30 @@ export default function GepekPage() {
     setSwapOldCounters(olds.map((c) => String(c ?? 0)));
   }, [swapFor]);
 
-  const swapReplacement = swapFor
+  const swapLocal = swapFor
     ? inStock.find(
-        (x) => x.barcode === swapCode.trim() || `${x.name} (${x.barcode})` === swapCode.trim(),
+        (x) => x.barcode.toLowerCase() === swapCode.trim().toLowerCase() || `${x.name} (${x.barcode})` === swapCode.trim(),
       ) ?? null
     : null;
+  const swapReplacement = swapLocal ?? (swapRemote && swapRemote.status === "in_stock" ? swapRemote : null);
+
+  // nincs helyi találat → a szerver keresi a vonalkódot (késleltetve, gépelés közben nem)
+  useEffect(() => {
+    const code = swapCode.trim();
+    if (!swapFor || swapLocal || code.length < 4) {
+      setSwapRemote(null);
+      setSwapRemoteState("idle");
+      return;
+    }
+    setSwapRemoteState("searching");
+    const h = setTimeout(() => {
+      api.get<Asset>(`/api/assets/by-barcode/${encodeURIComponent(code)}`)
+        .then((a) => { setSwapRemote(a); setSwapRemoteState("idle"); })
+        .catch(() => { setSwapRemote(null); setSwapRemoteState("none"); });
+    }, 400);
+    return () => clearTimeout(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [swapCode, swapFor?.id, swapLocal?.id]);
 
   // A kiválasztott cseregéphez előtöltjük az árakat: egyező számláló-kiosztásnál
   // a régi gép szerződéses adagárai jönnek, eltérőnél üres mezők.
@@ -1515,6 +1538,23 @@ export default function GepekPage() {
                   <option key={x.id} value={x.barcode}>{x.name}</option>
                 ))}
               </datalist>
+              {/* 210. kör: miért nem jó a beírt gép — állapot és hely a szerverről */}
+              {!swapReplacement && swapRemote && (
+                <p className="mt-1 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                  ⚠️ {t("inv.swapRemoteStatus", {
+                    barcode: swapRemote.barcode,
+                    status: t(`inv.statuses.${swapRemote.status}`),
+                    partner: swapRemote.partner_name ? ` — ${swapRemote.partner_name}` : "",
+                  })}
+                  {swapRemote.status === "maintenance" && ` ${t("inv.swapRemoteMaint")}`}
+                </p>
+              )}
+              {!swapReplacement && swapRemoteState === "none" && (
+                <p className="mt-1 text-xs text-rose-700">{t("inv.swapRemoteNone")}</p>
+              )}
+              {!swapReplacement && swapRemoteState === "searching" && (
+                <p className="mt-1 text-xs text-slate-400">{t("inv.swapRemoteSearching")}</p>
+              )}
             </label>
             {swapReplacement && (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
